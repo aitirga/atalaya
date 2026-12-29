@@ -1,7 +1,7 @@
 """Reports, measurements and previews that Aitor's agents publish, read from anywhere by Aitor alone.
 
 They are published with a token of their own (`Authorization: Bearer`), from home or from the internet, and
-read at /informes with one of Aitor's devices: at home one the house recognises, outside one that was let in
+read at /assets/ (also /informes) with one of Aitor's devices: recognised at home or admitted outside
 (access.py). `tools/atalaya_publica.py` is the command that publishes them.
 
 A report is a page somebody else wrote, so it never gets the house's origin. It is sent with a sandbox
@@ -24,15 +24,17 @@ import re
 import secrets
 import shutil
 import stat
+import tempfile
 import time
 import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import IO, Any
 from urllib.parse import quote
 
 from aiohttp import web
 
+from . import __version__
 from .access import ACCESS, DEVICE, same_origin
 from .hub import log
 from .nutrition.records import AITOR
@@ -267,12 +269,49 @@ class Reports:
         finally:
             await asyncio.to_thread(shutil.rmtree, staged, True)
 
-    async def remove(self, ident: str) -> bool:
+    def _current(self, ident: str, expected: str | None) -> dict[str, Any]:
+        item = self.items.get(ident)
+        if item is None:
+            raise web.HTTPNotFound(text="no existe esa publicación")
+        if expected and expected != f'"{item["updated"]}"':
+            raise web.HTTPPreconditionFailed(text="la publicación ha cambiado")
+        return item
+
+    async def edit(self, ident: str, expected: str | None, fields: dict[str, str]) -> dict[str, Any]:
         async with self.lock:
-            if self.items.pop(ident, None) is None:
-                return False
-            await asyncio.to_thread(shutil.rmtree, self.folder / ident, True)
-            return True
+            item = {**self._current(ident, expected), **fields, "updated": self.clock()}
+            folder = self.folder / ident
+            pending = folder / "item.tmp"
+            pending.write_text(json.dumps(item, ensure_ascii=False))
+            pending.replace(folder / "item.json")
+            self.items[ident] = item
+            return item
+
+    async def remove(self, ident: str, expected: str | None = None) -> None:
+        async with self.lock:
+            self._current(ident, expected)
+            # A restart must not bring back a removed item, even if cleanup was interrupted.
+            trash = self.folder / f".new-{ident}-deleted"
+            (self.folder / ident).replace(trash)
+            del self.items[ident]
+            await asyncio.to_thread(shutil.rmtree, trash, True)
+
+    def download(self, item: dict[str, Any]) -> tuple[str, IO[bytes]]:
+        """Open a snapshot under the publication lock. aiohttp closes it after streaming."""
+        folder = self.folder / item["id"] / "files"
+        if item["files"] == 1 and "/" not in item["entry"]:
+            return item["entry"], (folder / item["entry"]).open("rb")
+        out = tempfile.TemporaryFile()  # noqa: SIM115 - ownership passes to the response
+        try:
+            with zipfile.ZipFile(out, "w") as archive:
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(folder).as_posix())
+            out.seek(0)
+            return f"{item['id']}.zip", out
+        except BaseException:
+            out.close()
+            raise
 
 
 REPORTS: web.AppKey[Reports] = web.AppKey("reports")
@@ -292,6 +331,13 @@ def _policy(request: web.Request, base: str) -> str:
 def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = False) -> None:
     """The publisher's calls under /api/informes and Aitor's pages under /informes."""
     app[REPORTS] = reports
+    web_dir = Path(__file__).resolve().parent.parent / "web"
+    template = (web_dir / "assets.html").read_text()
+    digest = hashlib.sha256((__version__ + template).encode())
+    for resource in ("js/informes.js", "css/assets.css"):
+        digest.update((web_dir / "static" / resource).read_bytes())
+    build = digest.hexdigest()[:16]
+    template = template.replace("__BUILD__", build)
 
     def outside(request: web.Request) -> bool:
         access = request.app.get(ACCESS)
@@ -342,7 +388,7 @@ def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = Fals
         return f"https://{access.host}" if access else str(request.url.origin())
 
     def told(request: web.Request, item: dict[str, Any]) -> dict[str, Any]:
-        return {**item, "url": f"{base(request)}{PAGE}/{item['id']}/"}
+        return {**item, "revision": str(item["updated"]), "url": f"{base(request)}{PAGE}/{item['id']}/"}
 
     def newest() -> list[dict[str, Any]]:
         return sorted(reports.items.values(), key=lambda item: -item["updated"])
@@ -370,7 +416,10 @@ def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = Fals
 
     async def listing(request: web.Request) -> web.Response:
         await either(request)
-        return web.json_response({"ok": True, "items": [told(request, item) for item in newest()]})
+        return web.json_response(
+            {"ok": True, "items": [told(request, item) for item in newest()], "build": build},
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def describe(request: web.Request) -> web.Response:
         await either(request)
@@ -388,8 +437,7 @@ def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = Fals
 
     async def remove(request: web.Request) -> web.Response:
         await either(request)
-        if not await reports.remove(request.match_info["ident"]):
-            raise web.HTTPNotFound(text="no existe esa publicación")
+        await reports.remove(request.match_info["ident"], request.headers.get("If-Match"))
         return web.json_response({"ok": True})
 
     async def key(request: web.Request) -> web.Response:
@@ -401,29 +449,40 @@ def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = Fals
             {"ok": True, "token": reports.token, "url": base(request)}, headers={"Cache-Control": "no-store"}
         )
 
+    async def edit(request: web.Request) -> web.Response:
+        await either(request)
+        try:
+            data = await request.json()
+        except ValueError as exc:
+            raise web.HTTPBadRequest() from exc
+        if not isinstance(data, dict) or not data or data.keys() - {"title", "group", "note"}:
+            raise web.HTTPBadRequest()
+        fields = {k: _clean(v, FIELDS[k]) for k, v in data.items() if isinstance(v, str)}
+        if len(fields) != len(data) or fields.get("title") == "":
+            raise web.HTTPBadRequest()
+        item = await reports.edit(request.match_info["ident"], request.headers.get("If-Match"), fields)
+        return web.json_response({"ok": True, "item": told(request, item)})
+
+    async def download(request: web.Request) -> web.Response:
+        await reader(request)
+        async with reports.lock:
+            name, stream = await asyncio.to_thread(reports.download, one(request))
+        return web.Response(
+            body=stream,
+            content_type="application/octet-stream",
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
+            },
+        )
+
     async def shelf(request: web.Request) -> web.Response:
         await reader(request)
-        groups: dict[str, list[dict[str, Any]]] = {}
-        for item in newest():
-            groups.setdefault(item["project"], []).append(item)
-        body = ['<a href="/">‹ Atalaya</a><h1>Informes</h1>']
-        for project, items in groups.items():
-            rows = []
-            for item in items:
-                when = time.strftime("%d/%m/%Y %H:%M", time.localtime(item["updated"]))
-                more = " · ".join(html.escape(part) for part in (item["group"], when, item["note"]) if part)
-                rows.append(
-                    f'<li><a href="{PAGE}/{item["id"]}/">{html.escape(item["title"])}<small>{more}</small></a>'
-                    f'<button data-id="{item["id"]}" aria-label="Borrar {html.escape(item["title"])}">×</button></li>'
-                )
-            body.append(f"<h2>{html.escape(project)}</h2><ul>{''.join(rows)}</ul>")
-        if not groups:
-            body.append("<p>Todavía no hay nada publicado.</p>")
-        script = '<script type="module" src="/static/js/informes.js"></script>'
+        items = [told(request, item) for item in newest()]
         return web.Response(
-            text=_document("Informes", "".join(body), script),
+            text=template.replace("__ITEMS__", html.escape(json.dumps(items, ensure_ascii=False), quote=False)),
             content_type="text/html",
-            headers={"Cache-Control": "no-store"},
+            headers={"Cache-Control": "private, no-store"},
         )
 
     async def enter(request: web.Request) -> web.Response:
@@ -467,6 +526,9 @@ def setup(app: web.Application, reports: Reports, hub: Any, *, demo: bool = Fals
     app.router.add_get(f"{API}/{{ident}}", describe)
     app.router.add_get(f"{API}/{{ident}}/{{path:.*}}", content)
     app.router.add_delete(f"{API}/{{ident}}", remove)
-    app.router.add_get(PAGE, shelf)
+    app.router.add_patch(f"{API}/{{ident}}", edit)
+    for route in ("/assets", "/assets/", PAGE, f"{PAGE}/"):
+        app.router.add_get(route, shelf)
+    app.router.add_get("/assets/{ident}/download", download)
     app.router.add_get(f"{TICKETS}{{ticket}}/{{path:.*}}", view)
     app.router.add_get(f"{PAGE}/{{ident}}/", enter)

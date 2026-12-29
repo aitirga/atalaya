@@ -174,8 +174,12 @@ Authorization header and strips cookies in both directions. Each app must
 handle its own authentication. Only host code you trust as much as Atalaya
 itself because the pages share a browser origin. Restart after changing this list.
 
-**Published reports.** Agents can publish reports, measurements and previews that
-only Aitor reads, at `https://<public_host>/informes` (also in Casa › Tools).
+**Assets.** Aitor can open the private library at `https://<public_host>/assets/`
+or in Casa › Tools › Assets. The previous `/informes` address shows the same library.
+Filter by project and group, search, open, copy the stable link, download, edit
+the title, group or note, and confirm deletion of the hosted copy. Downloads
+with multiple files are ZIP archives. Individual links stay at `/informes/<id>/`.
+Publishing remains restricted to the agent command.
 Install the command with `just publica-install`, then run
 `atalaya-publica setup http://homeassistant.local:8099` once from one of his
 devices, at home or on the tailnet: it keeps a token of its own in
@@ -188,6 +192,7 @@ A folder opens at its `index.html`, or at a list of its files.
 | `POST /api/informes?name=&project=&key=&title=&group=&note=` | the file as the body; a `.zip` is unpacked |
 | `GET /api/informes`, `GET /api/informes/<id>` | what is published |
 | `GET /api/informes/<id>/<path>` | a file as it was kept |
+| `PATCH /api/informes/<id>` | edit title, group or note as JSON |
 | `DELETE /api/informes/<id>` | takes it off |
 
 Up to 200 MB each, 5000 files, 5 GB in all. The token publishes, lists and

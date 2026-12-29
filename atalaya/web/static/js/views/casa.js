@@ -266,8 +266,8 @@ function DevicesHub({ home, onOpenAppliance }) {
   });
   // A page of the server's own (reports.py), private to him: it leaves the app, and its link comes back.
   const reports = store.viewer.person === "person.geraitor" && store.mode !== "demo"
-    ? [{ id: "informes", group: "personal", title: "Informes", icon: "receipt", kind: "informes", hint: "Publicados por tus agentes",
-        onOpen: () => location.assign("/informes") }] : [];
+    ? [{ id: "informes", group: "personal", title: "Assets", icon: "receipt", kind: "informes", hint: "Informes y archivos por proyecto",
+        onOpen: () => location.assign("/assets/") }] : [];
   const tiles = [...pages, ...reports, ...appliances];
   if (!tiles.length) return html`<div class="card empty casa-empty"><${Icon} name="grid" /><span>${t("casa.devices.none")}</span></div>`;
   return html`<div class="hub-groups">

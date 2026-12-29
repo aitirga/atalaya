@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="app-build" content="__BUILD__">
+  <title>Assets · Atalaya</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/css/assets.css?v=__BUILD__">
+  <script type="module" src="/static/js/informes.js?v=__BUILD__"></script>
+</head>
+<body>
+  <header><nav><a href="/"><img src="/static/icon.svg" width="30" height="30" alt="">Atalaya</a>
+    <span><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Biblioteca privada</span>
+  </nav></header>
+  <main>
+    <div class="intro"><h1>Assets</h1><span id="summary"></span></div>
+    <div class="controls">
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="q" type="search" aria-label="Buscar en la biblioteca" placeholder="Buscar por título, proyecto o nota…"></label>
+      <select id="group" aria-label="Grupo"></select>
+      <select id="order" aria-label="Orden">
+        <option value="recent">Más recientes</option><option value="name">Título A–Z</option><option value="size">Mayor tamaño</option>
+      </select>
+    </div>
+    <div class="layout">
+      <aside><h2>Proyectos</h2><div id="projects"></div></aside>
+      <div id="results"></div>
+    </div>
+  </main>
+  <template id="initial">__ITEMS__</template>
+  <template id="row">
+    <article>
+      <a class="open"><span class="format"></span><div><h3></h3><p class="note"></p><small></small></div></a>
+      <div class="actions">
+        <button data-action="copy" aria-label="Copiar enlace"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></svg></button>
+        <a data-action="download" aria-label="Descargar"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></a>
+        <button data-action="edit" aria-label="Editar"><svg viewBox="0 0 24 24"><path d="M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16zM14 6l4 4"/></svg></button>
+        <button data-action="delete" aria-label="Borrar"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14m-9 4v6m4-6v6"/></svg></button>
+      </div>
+    </article>
+  </template>
+  <dialog aria-labelledby="heading">
+    <form>
+      <h2 id="heading"></h2>
+      <p id="context"></p>
+      <fieldset>
+        <label>Título<input name="title" maxlength="120" required></label>
+        <label>Grupo<input name="group" maxlength="40"></label>
+        <label>Nota<textarea name="note" maxlength="400" rows="3"></textarea></label>
+      </fieldset>
+      <p role="alert"></p>
+      <footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="commit"></button></footer>
+    </form>
+  </dialog>
+  <div role="status" hidden></div>
+</body>
+</html>

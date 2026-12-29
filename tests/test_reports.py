@@ -279,3 +279,56 @@ async def test_the_command_publishes_a_folder_without_its_hidden_files(house, tm
         await run("add", str(folder))
     await run("rm", item["id"])
     assert not house.reports.items
+
+
+async def test_assets_is_the_same_private_catalogue_and_downloads_are_attachments(house):
+    item = (await house.publish(title="</template><script>alert()</script>"))[1]["item"]
+    owner, other = house.let_in(AITOR), house.let_in(GERARD)
+    download = f"/assets/{item['id']}/download"
+    for path in ("/assets", "/assets/", "/informes/", download):
+        async with house.ask("GET", path, token=house.reports.token) as response:
+            assert response.status == 401
+        async with house.ask("GET", path, cookie=other) as response:
+            assert response.status == 403
+        async with house.ask("GET", path, cookie=owner) as response:
+            assert response.status == 200 and "no-store" in response.headers["Cache-Control"]
+            if path == download:
+                assert response.content_type == "application/octet-stream"
+                assert response.headers["Content-Disposition"].startswith("attachment;")
+                with zipfile.ZipFile(io.BytesIO(await response.read())) as archive:
+                    assert archive.read("index.html") == PAGE and archive.read("img/a.png") == b"png"
+                    assert len(archive.namelist()) == 4
+            else:
+                body = await response.text()
+                assert item["url"] in body and "&lt;script&gt;alert()" in body and "__BUILD__" not in body
+    item = (await house.publish(PAGE, "página.html", "page"))[1]["item"]
+    async with house.ask("GET", f"/assets/{item['id']}/download", cookie=owner) as response:
+        assert response.headers["Content-Disposition"].endswith("p%C3%A1gina.html")
+        assert response.content_type == "application/octet-stream" and await response.read() == PAGE
+
+
+async def test_assets_edit_persists_and_a_stale_page_cannot_overwrite_or_delete(house):
+    item = (await house.publish())[1]["item"]
+    path = f"/api/informes/{item['id']}"
+    owner = house.let_in(AITOR)
+    headers = {"Origin": f"https://{NAME}", "If-Match": f'"{item["revision"]}"'}
+    edit = {"title": " Nuevo ", "note": "con tabla", "group": "Mediciones"}
+    async with house.ask("PATCH", path, cookie=owner, json=edit) as response:
+        assert response.status == 403
+    async with house.ask("PATCH", path, cookie=house.let_in(GERARD), headers=headers, json=edit) as response:
+        assert response.status == 401
+    for invalid in ({"project": "otro"}, {"key": "other"}, {"title": "  "}, {"note": []}):
+        async with house.ask("PATCH", path, cookie=owner, headers=headers, json=invalid) as response:
+            assert response.status == 400
+    async with house.ask("PATCH", path, cookie=owner, headers=headers, json=edit) as response:
+        changed = (await response.json())["item"]
+        assert changed["title"] == "Nuevo" and changed["url"] == item["url"]
+        assert changed["group"] == edit["group"] and changed["note"] == edit["note"]
+    assert Reports(house.reports.folder).items[item["id"]]["title"] == "Nuevo"
+    for method in ("PATCH", "DELETE"):
+        async with house.ask(method, path, cookie=owner, headers=headers, json=edit) as response:
+            assert response.status == 412
+    headers["If-Match"] = f'"{changed["revision"]}"'
+    await house.publish()
+    async with house.ask("DELETE", path, cookie=owner, headers=headers) as response:
+        assert response.status == 412 and item["id"] in house.reports.items
