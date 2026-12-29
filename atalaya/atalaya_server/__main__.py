@@ -65,6 +65,7 @@ from . import (
     expenses,
     floorplan,
     game_shelf,
+    housing,
     live_matches,
     mac_play,
     macs,
@@ -499,6 +500,7 @@ def main() -> None:
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     if hub.mode != "demo":
         reports.setup(app, reports.Reports(reports_dir), hub)
+    housing.setup(app, split_dir, local_demo=hub.mode == "demo" and not supervisor_token)
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
     game_shelf.setup(
         app,

@@ -265,3 +265,9 @@ run: dev
 # Build the Home Assistant app
 [group('Home Assistant app')]
 build: image
+
+# Preview the private Settle Up statement alongside the demo household on loopback
+[group('Development')]
+housing-preview:
+    @echo 'http://127.0.0.1:18180/#/compra/gastos/hipoteca'
+    cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT=18180 uv run python -m atalaya_server

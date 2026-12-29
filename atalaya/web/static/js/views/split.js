@@ -11,6 +11,7 @@ import { Icon } from "../icons.js";
 import { addStrings, num, t } from "../i18n.js";
 import { effectiveLang, refresh, store, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
+import { Housing } from "./housing.js";
 import { SectionHead } from "../ui.js";
 
 // The names of the server's AUTO_CATEGORIES (split.py), which the AI chooses from; keyed without U+FE0F,
@@ -1115,6 +1116,7 @@ export function SplitPanel() {
   return html`
     ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} onSettle=${settle} />`}
     ${split.debts.length > 1 && html`<${Debts} split=${split} money=${money} onSettle=${settle} />`}
+    <${Housing} />
     ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} filter=${filter} onFilter=${setFilter} onOpen=${(tx) => setSheet({ tx })} />`}
     ${split.members.length > 0 && html`<${Year} split=${split} money=${money} filter=${filter} onFilter=${filterFromCharts} />`}
     <${Members} split=${split} />

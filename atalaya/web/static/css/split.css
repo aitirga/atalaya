@@ -359,3 +359,34 @@
 #split-movements {
   scroll-margin-top: calc(84px + env(safe-area-inset-top)); /* below the sticky Lista/Gastos switch */
 }
+
+/* Private Settle Up statement below the daily balance. */
+.housing { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.housing summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.housing summary::-webkit-details-marker { display: none; }
+.housing > summary { padding: 16px; }
+.housing summary > span:nth-child(2) { flex: 1; }
+.housing summary > .icon { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+:is(.housing, .housing-ledger)[open] > summary > .icon { transform: rotate(180deg); }
+.housing strong { font: 560 21px var(--display); white-space: nowrap; }
+.housing small { display: block; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.housing small[role="alert"] { color: var(--heat); }
+.housing-body { display: grid; gap: 12px; padding: 0 16px 16px; }
+.housing table { width: 100%; text-align: right; table-layout: fixed; border-spacing: 0; }
+.housing th { font-weight: 550; color: var(--text-2); }
+.housing th:first-child { text-align: left; width: 26%; }
+.housing th, .housing td { padding: 5px 0; }
+.housing tr:last-child td, .housing tbody tr:last-child th { border-top: 1px solid var(--line); font-weight: 650; color: var(--text); }
+.housing-ledger > summary { color: var(--accent); font-weight: 600; min-height: 38px; }
+.housing-ledger > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.housing-ledger > div > small { grid-column: 1 / 3; }
+.housing-ledger > div > button { grid-column: 3; grid-row: 1 / 3; align-self: center; padding: 10px; }
+.housing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.housing-amount { text-align: right; }
+.housing[open] .housing-amount small { display: none; }
+@media (max-width: 480px) {
+  .housing > summary { gap: 8px; padding: 14px 12px; }
+  .housing strong { font-size: 18px; }
+  .housing .row-icon { width: 32px; height: 32px; }
+  .housing-body { padding: 0 12px 12px; }
+}
