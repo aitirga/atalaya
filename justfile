@@ -48,6 +48,17 @@ check:
     uv run pytest -q
     node --test tests/js/*.test.mjs
 
+# Check the songbook, microphone, drum machine and safe client updates
+[group('Checks')]
+check-cancionero:
+    uv run pytest -q tests/test_songs*.py
+    node --test tests/js/songs*.test.mjs tests/js/updates.test.mjs
+
+# Measure tempo and score following against the local piano samples (requires ffmpeg)
+[group('Checks')]
+medir-atril:
+    node tools/songbook_bench.mjs
+
 # Check the assistant, saved views, connected sources, tournaments and web updates
 [group('Checks')]
 check-views:

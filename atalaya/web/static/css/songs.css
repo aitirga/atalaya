@@ -656,3 +656,50 @@ html:has(.sl-editing-bar) .nav { display: none; } /* the bar takes its place */
 .sa-speed { min-width: 52px; font-variant-numeric: tabular-nums; }
 .sa-seek { display: flex; align-items: center; flex: 1 0 100%; gap: 10px; color: var(--text-2); font: 560 12.5px var(--font); font-variant-numeric: tabular-nums; }
 .sa-seek input { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); }
+
+/* Pulse and accompaniment. The line marker doesn't change the layout of the sheet. */
+:is(.sl-sheet, .sv-stand) .sb-line[aria-current="step"] { box-shadow: inset 3px 0 var(--sq-red); background: color-mix(in srgb, var(--sb-label) 11%, transparent); }
+:is(.sl-bar, .se-tools) .sr-open[aria-pressed="true"] { background: #b0242c; color: white; }
+:is(.sl-bar, .se-tools) .sr-open[aria-pressed="true"] .icon { color: inherit; }
+.sr-controls { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding-bottom: 12px; font-variant-numeric: tabular-nums; }
+.sr-controls :is(input, button) { touch-action: manipulation; accent-color: var(--sq-red, #b0242c); }
+.sr-controls input[type="range"] { width: 100%; min-width: 0; height: 28px; margin: 0; }
+.sr-controls button:disabled { opacity: 0.55; }
+.sr-controls .sg-note { margin: 0; }
+.sr-tempo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sr-tempo .btn { width: 44px; height: 44px; padding: 0; font-size: 22px; }
+.sr-tempo .btn:is(:first-child, :last-child) { background: transparent; font-size: 16px; box-shadow: none; }
+.sl-bar .sr-open { gap: 0; font-size: 11px; align-content: center; }
+.sl-bar .sr-open[aria-pressed="true"] span { font-size: 10px; }
+.sl-bar .sl-next .icon { display: none; }
+@media (max-width: 410px) {
+  .sl-bar { gap: 5px; }
+  .sl-bar button { width: 46px; }
+}
+@media (max-width: 359px) {
+  .sl-bar .sl-next span { display: none; }
+  .sl-bar .sl-next .icon { display: block; }
+}
+@media (max-width: 370px) {
+  .sr-tempo { gap: 3px; }
+  .sr-tempo .btn { width: 38px; }
+  .sr-tempo output small { display: block; text-align: center; }
+}
+.sr-tempo output { font: 680 40px/1 var(--display); letter-spacing: -0.035em; }
+.sr-tempo small { font: 600 14px var(--font); color: var(--text-2); letter-spacing: normal; }
+.sr-pair, .sr-styles { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sr-pair :is(select, .btn) { min-width: 0; min-height: 44px; padding: 0 6px; font-size: 14px; }
+.sr-pair select { border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--surface-2); font-family: var(--font); text-align: center; }
+.sr-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sr-styles button { display: grid; gap: 4px; padding: 10px 0; border: 0; border-radius: 14px; color: var(--text); background: var(--surface-2); font: 620 13px var(--font); }
+.sr-styles small { opacity: 0.8; font-size: 12px; }
+.sr-styles [aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.sr-grid { display: grid; grid-template-columns: auto repeat(var(--steps), minmax(0, 1fr)); gap: 4px; align-items: center; font-size: 13px; }
+.sr-grid span { padding-right: 3px; font-weight: 580; }
+.sr-grid b { text-align: center; color: var(--text-2); line-height: 22px; border-radius: 7px; }
+.sr-grid button { min-width: 0; height: 38px; border-radius: 9px; border: 0; background: var(--surface-2); padding: 0; font: 650 22px/1 var(--font); color: var(--text); }
+.sr-grid button:disabled { opacity: 1; }
+.sr-grid [data-hit="1"] { background: color-mix(in srgb, #cc3743 22%, var(--surface-solid)); }
+.sr-grid [data-hit="2"], .sr-grid b.active { color: white; background: #b0242c; }
+.sr-volume, .sr-check { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 550; }
+.sr-check input { width: 19px; height: 19px; margin: 0; }

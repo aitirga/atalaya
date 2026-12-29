@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
 import { canRecord, openMicrophone } from "./recorder.js";
+import { Pulse } from "./songs-pulse.js";
 import { Ear, Follower, HOP, scoreOf } from "./songs-ear.js";
 
 // As it is: what cleans a voice takes the piano for noise.
@@ -29,19 +30,80 @@ export function lineAt(score, units) {
 /** Where a part begins, or null if nothing of it is played. */
 export const beginning = (score, section) => score.lines.find((one) => one.section === section)?.from ?? null;
 
+/** Share the input and beat estimate with the drum controls when following a song.
+ * A request may finish after Stop, a new request or unmount. Only its owner may use it. */
+export function useSongMic() {
+  const [state, setState] = useState("off");
+  const [problem, setProblem] = useState("");
+  const [bpm, setBpm] = useState(null);
+  const input = useRef(null);
+  const audio = useRef(null);
+  const playing = useRef(false);
+
+  const close = () => {
+    input.current?.mic?.close();
+    input.current = null;
+  };
+  const stop = () => {
+    close();
+    setBpm(null);
+    setState("off");
+  };
+  const start = async () => {
+    if (input.current) return;
+    if (!canRecord()) return setProblem("https");
+    const request = {};
+    input.current = request;
+    setProblem("");
+    setState("opening");
+    const fail = (error) => {
+      if (request !== input.current) return;
+      stop();
+      setProblem(error?.name === "NotAllowedError" ? "denied" : "failed");
+    };
+    try {
+      const opened = await openMicrophone(MIC, ({ samples }) => {
+        if (input.current !== request || !request.mic) return;
+        if (!playing.current) {
+          request.pulse ??= new Pulse(request.mic.rate);
+          setBpm(request.pulse.hear(samples));
+        }
+        audio.current?.hear(samples);
+      }, fail);
+      if (request !== input.current) return opened.close();
+      request.mic = opened;
+      setState("on");
+    } catch (error) {
+      fail(error);
+    }
+  };
+  useEffect(() => {
+    addEventListener("pagehide", stop);
+    return () => { removeEventListener("pagehide", stop); close(); };
+  }, []);
+  const resetPulse = () => {
+    if (input.current) input.current.pulse = null;
+    setBpm(null);
+  };
+  return {
+    state, problem, bpm, audio, start, stop, resetPulse,
+    rate: input.current?.mic?.rate,
+    backing: (on) => { playing.current = on; resetPulse(); },
+  };
+}
+
 /** `frame()` is what moves, `sheet()` the song in it and `inset` what bars cover, as in useRoll. `say(section)` is
  * told the part being sung, or null when it is not known. */
 export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
-  const [state, setState] = useState("off"); // off, opening, on
+  const mic = useSongMic();
+  const { state } = mic;
   const [lost, setLost] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [line, setLine] = useState(null);
   const [section, setSection] = useState(null);
   const score = useMemo(() => (song ? scoreOf(song) : null), [song?.id, song?.rev]);
   const now = useRef({ told: null });
   Object.assign(now.current, { frame, sheet, inset, say });
-  const microphone = useRef(null);
   const follower = useRef(null);
-  const wanted = useRef(false);
 
   const tell = (next) => {
     if (next === now.current.told) return;
@@ -50,49 +112,40 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
     now.current.say(next);
   };
   const stop = () => {
-    wanted.current = false;
-    microphone.current?.close();
-    microphone.current = null;
-    setState("off");
+    mic.stop();
+    setLine(null);
     tell(null);
   };
-  const start = async () => {
-    setProblem("");
-    if (!canRecord()) return setProblem("https");
-    wanted.current = true;
-    setState("opening");
-    try {
-      let ear = null;
-      const opened = await openMicrophone(MIC, ({ samples }) => ear?.hear(samples), () => { stop(); setProblem("failed"); });
-      if (!wanted.current) return opened.close();
-      ear = new Ear(opened.rate, (look) => now.current.hear?.(look));
-      microphone.current = opened;
-      setState("on");
-    } catch (error) {
-      wanted.current = false;
-      setState("off");
-      setProblem(error?.name === "NotAllowedError" ? "denied" : "failed");
-    }
-  };
-  useEffect(() => () => { wanted.current = false; microphone.current?.close(); }, []);
 
   // One song after another with nothing to touch: each is followed from when it is opened.
   useEffect(() => {
-    if (state !== "on" || !score) return undefined;
-    const following = new Follower(score);
+    mic.resetPulse();
+    setLine(null);
+    setLost(false);
+    if (state !== "on" || !score) {
+      if (!score && state !== "off") mic.stop();
+      tell(null);
+      return undefined;
+    }
+    const seconds = song.audio?.seconds;
+    const valid = seconds >= 2.5 * score.lines.length && seconds <= 9 * score.lines.length;
+    const following = new Follower(score, valid ? { seconds } : {});
     follower.current = following;
     let [doubt, played] = [0, false];
     now.current.told = null;
     setSection(null);
-    setLost(false);
-    now.current.hear = (look) => {
+    mic.audio.current = new Ear(mic.rate, (look) => {
       const at = following.hear(look);
-      doubt = at.sure < SURE && !following.quiet ? doubt + HOP : 0;
+      if (following.quiet) return;
+      doubt = at.sure < SURE ? doubt + HOP : 0;
       played ||= !at.waiting && at.sure > 0.5;
       setLost(doubt > LOST);
-      tell(played && doubt <= LOST ? lineAt(score, score.starts[at.part]).section : null);
-    };
-    return () => { now.current.hear = null; follower.current = null; };
+      const part = played && doubt <= LOST ? lineAt(score, score.starts[at.part]).section : null;
+      tell(part);
+      const here = lineAt(score, at.units);
+      setLine(part === here.section && !at.waiting && at.sure >= SURE ? here.line : null);
+    });
+    return () => { mic.audio.current = null; follower.current = null; };
   }, [state, score]);
 
   useEffect(() => {
@@ -110,7 +163,7 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
     let [touching, moved, rest, aimed, last, frameId] = [false, false, 0, 0, performance.now(), 0];
     const aim = () => {
       const at = follower.current?.at;
-      if (!at || at.sure < SURE) return;
+      if (!at || follower.current.quiet || at.waiting || at.sure < SURE) return;
       const line = lineAt(score, at.units);
       const row = drawn(line);
       if (!row) return;
@@ -158,14 +211,15 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
   }, [state, score, now.current.frame()]);
 
   return {
-    can: !!score, state, lost, problem, section,
-    toggle: () => (state === "off" ? start() : stop()),
+    can: !!score, state, lost, problem: mic.problem, section, line, bpm: mic.bpm, backing: mic.backing,
+    toggle: () => (state === "off" ? mic.start() : stop()),
     stop: () => { if (state !== "off") stop(); },
     /** Whoever plays touched a part: it is that one. */
-    stand: (part) => {
-      const from = beginning(score, part);
+    stand: (part, row) => {
+      const from = score.lines.find((one) => one.section === part && one.line === row)?.from ?? beginning(score, part);
       if (from === null) return;
       follower.current?.stand(from);
+      setLine(row ?? 0);
       tell(part);
     },
   };

@@ -86,3 +86,23 @@ test("the ear tells the notes of a chord, at the rate of any microphone", () => 
     assert.equal(last.bass.indexOf(Math.max(...last.bass)), 0);
   }
 });
+
+test("acquire a transposed entry mid-verse and recover after skipping straight to another line", () => {
+  const score = scoreOf({
+    sections: ["C Am G F", "Dm Bb F G", "Am E D G", "F Dm G7 C", "Bb Cm Eb D", "Em G A7 D"].map((names) => ({
+      kind: "verse", lines: names.split(" ").map((name) => line("", [0, name])),
+    })),
+  });
+  const follower = new Follower(score);
+  play(follower, score, { from: 52, to: 68, seconds: 9.6, tone: 3 });
+  assert.ok(Math.abs(follower.at.units - 68) < 4);
+  assert.equal(follower.at.tone, 3);
+  const other = new Follower(score);
+  play(other, score, { to: 24, seconds: 14.4 });
+  play(other, score, { from: 56, to: 66, seconds: 6 });
+  assert.ok(Math.abs(other.at.units - 66) < 4);
+  assert.equal(other.at.part, 4);
+  other.stand(8);
+  assert.equal(other.at.part, 0);
+  assert.ok(Math.abs(other.at.units - 8) < 1);
+});

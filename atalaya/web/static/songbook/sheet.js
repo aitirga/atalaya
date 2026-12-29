@@ -57,13 +57,13 @@ export function Line({ line, notation, steps = 0, letters = null, mine = false, 
 /** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the
  * player's own version: the other chords they can play and those that are only theirs. With chords, what is sung
  * again is written out each time, to be read straight down; the words alone only name it. */
-export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine = false, now = null, onSection = null }) {
+export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine = false, now = null, currentLine = null, onSection = null }) {
   const song = chords ? unfolded(kept) : kept;
   const letters = steps ? lettersFor(song, steps) : null;
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
   const place = (i) => ({
     "data-section": i,
-    ...(onSection && { role: "button", tabindex: 0, "aria-pressed": String(i === now), onClick: () => onSection(i), onKeyDown: (event) => event.key === "Enter" && onSection(i) }),
+    ...(onSection && { role: "button", tabindex: 0, "aria-pressed": String(i === now), onClick: (event) => onSection(i, Number(event.target.closest(".sb-line")?.dataset.row ?? 0)), onKeyDown: (event) => event.key === "Enter" && onSection(i) }),
   });
   const mark = (i) => (i === now ? " now" : "");
   return html`<div class=${`sb-sheet${now === null ? "" : " led"}`}>
@@ -76,7 +76,7 @@ export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine
         ${section.kind !== "verse" || section.name ? html`<h3>${nameOf(section)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
         ${lines.map((line, j) => {
           const [sung, again] = sungAgain(line);
-          return html`<${Line} key=${j} line=${sung} again=${again} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`;
+          return html`<${Line} key=${j} data-row=${j} aria-current=${i === now && j === currentLine ? "step" : null} line=${sung} again=${again} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`;
         })}
       </section>`;
     })}

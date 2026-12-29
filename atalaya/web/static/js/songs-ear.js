@@ -81,11 +81,22 @@ export class Ear {
     const wide = this.rate / SIZE;
     const off = Math.atan2(this.tuning[1], this.tuning[0]) / (2 * Math.PI);
     const turn = [0, 0];
-    const last = Math.min(power.length - 2, Math.floor(HIGH / wide));
-    for (let i = Math.ceil(LOW / wide); i <= last; i++) {
+    const last = Math.min(power.length - 3, Math.floor(HIGH / wide));
+    // Estimate the noise floor in the same band. A clap or a fan can be louder than
+    // the keys, but its energy is spread over many bins instead of a few narrow peaks.
+    const first = Math.ceil(LOW / wide);
+    let band = 0, tallest = 0;
+    for (let i = first; i <= last; i++) {
+      band += power[i] ** 2;
+      tallest = Math.max(tallest, power[i]);
+    }
+    const floor = Math.max(tallest * 0.025, Math.sqrt(band / (last - first + 1)) * 0.75);
+    let tonal = 0;
+    for (let i = first; i <= last; i++) {
       const [a, b, c] = [power[i - 1], power[i], power[i + 1]];
-      if (b < a || b <= c) continue; // only the tops: the rest is noise, and breath
+      if (b < floor || b < a || b <= c) continue; // only the tops: the rest is noise, and breath
       const peak = i + (0.5 * (a - c)) / (a - 2 * b + c);
+      if (peak * wide > 95 && power[i - 2] + power[i + 2] < b * 0.65) tonal += b * b;
       const pitch = 69 + 12 * Math.log2((peak * wide) / 440);
       const strong = Math.sqrt(b); // the ear's own measure: a loud voice does not cover the piano
       turn[0] += strong * Math.cos(2 * Math.PI * pitch);
@@ -96,8 +107,9 @@ export class Ear {
       notes[mod(near)] += strong * inTune * Math.exp(-0.5 * (Math.log2(hertz / 400) / 1.1) ** 2);
       if (hertz < BASS) bass[mod(near)] += strong * inTune;
     }
-    this.tuning = this.tuning.map((one, i) => one * 0.99 + turn[i] * 0.01);
-    return { notes, bass, loud: Math.sqrt(energy / SIZE) };
+    const pitched = tonal > 0.13 * band;
+    if (pitched) this.tuning = this.tuning.map((one, i) => one * 0.99 + turn[i] * 0.01);
+    return { notes, bass, pitched, delay: SIZE / (2 * this.rate), loud: Math.sqrt(energy / SIZE) };
   }
 }
 
@@ -204,7 +216,7 @@ export const KNOBS = {
   back: 0.1, // and back
   other: 0.1, // that is as like the song as any place of it, and this much more
   seam: 0.0003, // from the end of a part to the beginning of any: a verse again, or one left out
-  leap: 0.000003, // from anywhere to the beginning of any part
+  leap: 0.00008, // from anywhere to a new part or a skipped chord
   clear: 2, // times another place has to be likelier than the one shown
   think: 1.5, // seconds, before going there
   turn: 0.55, // how likely another part has to be
@@ -228,6 +240,7 @@ export class Follower {
     this.shapes = names.map(shapeOf);
     this.chordAt = new Uint16Array(this.cells);
     const begin = score.chords.map((chord) => Math.min(this.cells - 1, Math.max(0, Math.ceil(chord.from / CELL - 0.5))));
+    this.entries = [...new Set(begin)];
     this.nextAt = new Uint16Array(this.cells); // where the next chord begins; at the last one, where it is
     let c = 0;
     for (let i = 0; i < this.cells; i++) {
@@ -249,11 +262,13 @@ export class Follower {
     this.quiet = 0;
     this.place = 0;
     this.at = null;
-    this.stand(0);
+    // A cold start may be in the middle of a verse. Reserve some initial probability
+    // for every chord boundary, in every key. An explicit tap stays local.
+    this.stand(0, 0.22);
   }
 
   /** Whoever plays says where they are, by moving the song: from there on, in any tone that is still likely. */
-  stand(units) {
+  stand(units, elsewhere = 0) {
     const near = units / CELL;
     const wide = 5 / CELL;
     const pace = PRIOR;
@@ -263,16 +278,29 @@ export class Follower {
     const tones = this.tones.map((one) => one * 0.7 + 0.3 / 12); // it may be the tone that was wrong
     for (let t = 0; t < 12; t++) {
       pace.forEach((one, v) => cell.forEach((two, i) => { this.held[t][v * this.cells + i] = (tones[t] * one * two * (start < 0 ? 1 : 0.5)) / all; }));
+      if (elsewhere) {
+        const held = this.held[t];
+        for (let i = 0; i < held.length; i++) held[i] *= 1 - elsewhere;
+        pace.forEach((one, v) => {
+          const mass = tones[t] * one * elsewhere / this.entries.length;
+          for (const i of this.entries) held[v * this.cells + i] += mass;
+        });
+      }
       this.waiting[t].fill(0);
-      if (start >= 0) this.waiting[t][start] = tones[t] * 0.5;
+      if (start >= 0) this.waiting[t][start] = tones[t] * 0.5 * (1 - elsewhere);
     }
     this.tones.set(tones);
+    this.doubt = this.turned = 0;
     this.place = units;
     this.part = Math.max(0, this.starts.findLastIndex((from) => from <= near + 1));
     this.settle();
   }
 
-  hear({ notes, bass, loud }) {
+  hear({ notes, bass, loud, pitched = true, delay = 0 }) {
+    if (!pitched) {
+      this.quiet += HOP;
+      return this.at;
+    }
     this.loudest = Math.max(loud, this.loudest * 0.9985);
     const silent = loud < Math.max(0.0004, this.loudest * 0.03);
     this.quiet = silent ? this.quiet + HOP : 0;
@@ -280,6 +308,9 @@ export class Follower {
     this.move();
     if (!silent) this.weigh(centred(notes), centred(bass));
     this.settle();
+    // FFT evidence is centred half a window in the past. Project only the displayed
+    // position, never feed the projection back into the filter.
+    if (!this.at.waiting) this.at.units = Math.min(this.score.units, this.place + delay * this.at.pace);
     return this.at;
   }
 
@@ -319,8 +350,14 @@ export class Follower {
           }
         }
       }
-      let leap = total * knobs.leap;
+      // A missed line can restart on any chord, not necessarily a section boundary.
+      // Keep seam jumps targeted at the starts of sections.
+      let leap = total * knobs.leap * 0.5;
       for (let i = 0; i < spare.length; i++) spare[i] *= 1 - knobs.leap;
+      for (let v = 0; v < PACES.length; v++) {
+        const mass = leap * PRIOR[v] / this.entries.length;
+        for (const i of this.entries) spare[v * cells + i] += mass;
+      }
       for (const to of [...starts.slice(1), cells]) {
         for (let v = 0; v < PACES.length; v++) {
           for (let i = Math.max(0, to - ending); i < to; i++) {
@@ -426,6 +463,8 @@ export class Follower {
     // The part being sung, which is all the others are shown: it changes when the next one is likely, not at a flicker.
     const parts = this.starts.map((from, s) => sum.subarray(from, this.starts[s + 1] ?? cells).reduce((all, one) => all + one, 0));
     const likely = parts.indexOf(Math.max(...parts));
+    if (likely !== this.candidate) this.turned = 0;
+    this.candidate = likely;
     this.turned = likely !== this.part && parts[likely] > this.knobs.turn ? (this.turned || 0) + HOP : 0;
     if (this.turned > this.knobs.settled) this.part = likely;
     const tone = this.tones.indexOf(Math.max(...this.tones));

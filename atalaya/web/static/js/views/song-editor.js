@@ -21,6 +21,7 @@ import { readPref, toast, writePref } from "../store.js";
 import { FloatingMenu } from "./quick-actions.js";
 import { SongAudio } from "./song-audio.js";
 import { ChordSearch, Credit, Tips } from "./song-chords.js";
+import { Rhythm } from "./song-rhythm.js";
 import { Tone } from "./song-tone.js";
 import { songsApi } from "./songs.js";
 
@@ -523,7 +524,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
   };
   useEffect(() => {
     const onKey = (event) => {
-      if (event.target.closest?.("input, textarea") || event.metaKey || event.ctrlKey) return;
+      if (event.target.closest?.("input, textarea, select, [role=dialog]") || event.metaKey || event.ctrlKey) return;
       if (/^[a-g]$/i.test(event.key) && !event.altKey) { // on a computer it is simply written
         event.preventDefault();
         return setTyped(event.key.toUpperCase());
@@ -845,6 +846,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
               <div class="se-tools">
                 <${Tone} song=${song} notation=${notation} onShift=${(steps) => update((now) => shiftSong(now, steps))} onKey=${(key) => update((now) => ({ ...now, key }))} />
                 ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
+                <${Rhythm} key=${kept.id} id=${kept.id} />
                 <button type="button" class="btn small se-sound" aria-pressed=${String(sound)} title="Oír cada acorde al tocarlo" onClick=${switchSound}><${Icon} name=${sound ? "volume" : "mute"} />Sonido</button>
                 <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>

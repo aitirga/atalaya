@@ -1481,9 +1481,14 @@ print or to follow on a phone.
   goes on from song to song until it is stopped. It looks at how the chords follow one another, not at each one:
   the tone may be any (the piano's transpose button too), and so may the pace. It is right about the area, not
   the exact word. Verses with the same chords cannot be told apart, so if one is left out or sung twice, or
-  it says that it does not know, touch the part being played or move the song there. The microphone needs HTTPS; the
+  it says that it does not know, touch the line being played or move the song there. The microphone needs HTTPS; the
   sound is looked at on the device (`songs-ear.js`), and neither kept nor sent. A song without chords, or with
   fewer than six or only one that repeats, does not have the button.
+- **Rhythm**. Open «Ritmo» in the chord editor or while leading. Tap the beat, set 45–200 BPM
+  or measure it locally with the microphone. The stand reuses its open input. The tempo stays fixed
+  during playback to avoid tracking the drum loop itself. Edit the kick, snare and hi-hat, play
+  through the device's audio output and download a loop or a longer WAV. Settings stay on this
+  device for each song. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
