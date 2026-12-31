@@ -28,6 +28,8 @@ Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de p
 
 Con **Me sigue** activo y un piano conectado manda el piano, en el ensayo y en directo. La marca va a la parte que tocas, la banda se ajusta a tu tempo compás a compás y salta contigo si cambias de parte. El botón lleva un piano si lee las teclas y un micrófono si escucha. Con el micrófono solo se mueve la hoja, porque también oiría a la banda. Sin **Me sigue**, la banda va a tempo fijo.
 
+Si repites los dos últimos versos, el último o la parte entera, la marca sube contigo, aunque la hoja no ponga **bis**. Los bis escritos se esperan en sus propias líneas y puedes saltártelos.
+
 Si el navegador ya tiene permiso MIDI, el piano se reconoce al abrir la canción. Mientras editas la letra o los acordes, las teclas no mueven la hoja. Toca una línea para decir por dónde vas.
 
 ## Elegir el ritmo

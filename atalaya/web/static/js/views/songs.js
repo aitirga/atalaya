@@ -19,6 +19,7 @@ import { useStripMenu } from "./quick-actions.js";
 import { SongEditor } from "./song-editor.js";
 import { resumeRehearsals } from "./song-edition.js";
 import { LiveTab } from "./songs-live.js";
+import { SeekSheet } from "./songs-seek.js";
 
 const HOME = "#/casa/tools/canciones";
 const TABS = [
@@ -121,7 +122,7 @@ function useUpload() {
   return upload;
 }
 
-function Capture({ ai, slim, onSent, onWrite }) {
+function Capture({ ai, slim, onSent, onWrite, onSeek }) {
   const camera = useRef(null);
   const files = useRef(null);
   const [drag, setDrag] = useState(false);
@@ -152,8 +153,8 @@ function Capture({ ai, slim, onSent, onWrite }) {
     <input hidden ref=${camera} type="file" accept="image/*" capture="environment" onChange=${pick} />
     <input hidden ref=${files} type="file" accept="image/*" multiple onChange=${pick} />
     <div class="sg-capture-head">
-      <h3>Digitalizar una canción</h3>
-      <p>${ai ? "Haz una foto a la hoja. La IA saca la letra y los acordes escritos a mano." : "Para leer fotos falta la clave de OpenAI en la configuración de Atalaya. Puedes escribir o pegar canciones."}</p>
+      <h3>Añadir una canción</h3>
+      <p>${ai ? "Búscala por el título o por la letra, o haz una foto a la hoja: la IA saca la letra y los acordes escritos a mano." : "Búscala por el título, escríbela o pégala. Para leer fotos falta la clave de OpenAI en la configuración de Atalaya."}</p>
     </div>
     ${left && !several && html`<div class="sg-several">
       <b>${missing === 1 ? "Falta 1 foto por leer" : `Faltan ${missing} fotos por leer`}</b>
@@ -176,8 +177,9 @@ function Capture({ ai, slim, onSent, onWrite }) {
           </div>
         </div>`
       : html`<div class="sg-uploads">
-          <button type="button" class="sg-shoot" disabled=${!ai || busy} onClick=${() => camera.current.click()}><${Icon} name="camera" />Hacer foto</button>
-          <button type="button" disabled=${!ai || busy} onClick=${() => files.current.click()}><${Icon} name="gallery" />${slim ? "Elegir" : "Elegir fotos"}</button>
+          <button type="button" class="sg-shoot" aria-label="Buscar una canción nueva" onClick=${onSeek}><${Icon} name="search" />${slim ? "Buscar" : "Buscar canción"}</button>
+          <button type="button" aria-label="Hacer foto" disabled=${!ai || busy} onClick=${() => camera.current.click()}><${Icon} name="camera" />${slim ? "Foto" : "Hacer foto"}</button>
+          <button type="button" aria-label="Elegir fotos" disabled=${!ai || busy} onClick=${() => files.current.click()}><${Icon} name="gallery" />${slim ? "Elegir" : "Elegir fotos"}</button>
           <button type="button" disabled=${busy} aria-label="Escribir o pegar" onClick=${onWrite}><${Icon} name="pen" />${slim ? "Escribir" : "Escribir o pegar"}</button>
         </div>`}
     ${busy && html`<p class="sg-progress" role="status">${progress}</p>`}
@@ -307,6 +309,7 @@ function Trash({ songs, act }) {
 
 function Library({ data, act, setData, remove }) {
   const [writing, setWriting] = useState(false);
+  const [seeking, setSeeking] = useState(null); // what to look for outside, "" to be asked
   const [search, setSearch] = useShelf("search");
   const [filter, setFilter] = useShelf("filter");
   const [byName, setByName] = useShelf("byName");
@@ -342,13 +345,14 @@ function Library({ data, act, setData, remove }) {
     shelf.ids = (groups ? groups.flatMap((group) => (folded.includes(group.batch.id) ? [] : group.songs)) : shown.map((one) => one.song)).map((song) => song.id);
     shelf.name = search ? `«${search.trim()}»` : FILTERS.find((item) => item.value === filter).label;
   };
+  const outside = search.trim().length > 2; // what is written may be a song that is not here
   const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} references=${data.references?.[song.id] || 0} tips=${data.tips?.[song.id]}
     onOpen=${open}
     onBook=${() => (book.songs.includes(song.id) ? dropSong(song, book, act) : act("/book", "PUT", { add: [song.id] }))}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
     onRemove=${() => remove(song)} />`;
   return html`
-    <${Capture} ai=${data.ai} slim=${read.length > 0} onSent=${setData} onWrite=${() => setWriting(true)} />
+    <${Capture} ai=${data.ai} slim=${read.length > 0} onSent=${setData} onWrite=${() => setWriting(true)} onSeek=${() => setSeeking("")} />
     ${waiting.length > 0 && html`<div class="sg-list">${waiting.map((song) => card(song))}</div>`}
     ${read.length > 0 && html`<div class="sc-find">
         <div class="sc-row">
@@ -365,9 +369,12 @@ function Library({ data, act, setData, remove }) {
             onAll=${() => act("/book", "PUT", missing.length ? { add: missing } : { drop: songs.map((song) => song.id) })} />
           ${unfolded && html`<div class="sc-cards">${songs.map((song) => card(song))}</div>`}</section>`;
       }) : html`<div class="sc-cards">${shown.map(({ song, line }) => card(song, line))}</div>`}
-      ${!shown.length && html`<p class="card empty">${search ? "No hay ninguna con esas palabras." : "Aquí no hay ninguna."}</p>`}`}
+      ${!shown.length && html`<p class="card empty">${search ? "No tienes ninguna con esas palabras." : "Aquí no hay ninguna."}</p>`}
+      ${outside && html`<button type="button" class="sk-outside" onClick=${() => setSeeking(search.trim())}><${Icon} name="search" /><span><b>Buscar «${search.trim()}» fuera</b><small>Para añadirla al cancionero</small></span></button>`}`}
     <${Trash} songs=${data.trash} act=${act} />
     ${edited && html`<${BatchSheet} batch=${edited} batches=${data.batches} songs=${data.songs} act=${act} onClose=${() => setEditing(null)} />`}
+    ${seeking !== null && html`<${SeekSheet} songs=${read} ai=${data.ai} asked=${seeking} home=${HOME} seek=${(body) => songsApi("/seek", "POST", body)} onAdded=${setData} onClose=${() => setSeeking(null)}
+      onWrite=${(title) => { draft = { ...draft, title: draft.title || title }; setSeeking(null); setWriting(true); }} />`}
     ${writing && html`<${WriteSheet} onClose=${() => setWriting(false)} onCreate=${create} />`}
   `;
 }

@@ -527,6 +527,28 @@ def source_of(raw: Any) -> dict[str, str] | None:
     return {"name": name, "url": url if _may_open(url) else "", **told}
 
 
+async def songs_named(library: Library, asked: str) -> list[dict[str, Any]]:
+    """Songs nobody has here, with their chords, from the songbooks: those somebody may mean, to choose one."""
+    if not await library.ready():
+        return []
+    out = []
+    for one in library.named(asked)[:4]:
+        try:
+            sheet = await asyncio.to_thread(library.sheet, one)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            log.warning("a song sheet is unavailable: %s", error)
+            continue
+        if sheet:
+            out.append(_song_of(one, sheet))
+    return out
+
+
+def _song_of(one: dict[str, Any], sheet: Found) -> dict[str, Any]:
+    title = one["title"]
+    song = clean_song({**sheet["song"], "title": title.capitalize() if title.isupper() else title})
+    return {**song, "source": {"name": sheet["source"], **{name: sheet[name] for name in ("url", "title", "artist")}}}
+
+
 async def song_named(library: Library, asked: str) -> dict[str, Any] | None:
     """A song nobody has here, with its words and chords, from the songbooks: only if it is surely that one."""
     if not await library.ready():
@@ -538,8 +560,5 @@ async def song_named(library: Library, asked: str) -> dict[str, Any] | None:
         if not exact and not (len(whole) >= 12 and whole in one["words"]):
             continue
         if sheet := await asyncio.to_thread(library.sheet, one):
-            title, song = one["title"], sheet["song"]
-            song = clean_song({**song, "title": title.capitalize() if title.isupper() else title})
-            source = {name: sheet[name] for name in ("url", "title", "artist")}
-            return {**song, "source": {"name": sheet["source"], **source}}
+            return _song_of(one, sheet)
     return None

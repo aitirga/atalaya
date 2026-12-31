@@ -44,6 +44,29 @@ test("in another tone, it is the same song", () => {
   assert.equal(place.at.tone, 2);
 });
 
+const four = (last) => ({ id: "b", sections: [
+  { kind: "verse", lines: [line("bat bi hiru lau", [0, "C"], [8, "Am"]), line("bost sei zazpi", [0, "F"], [5, "G"]), line("zortzi bederatzi", [0, "Dm"], [7, "E"]), line(`hamar hamaika${last}`, [0, "Bb"], [6, "D"])] },
+  { kind: "chorus", lines: [line("leloa kantari gaude", [0, "Gm"], [6, "A7"]), line("gau osoan zehar", [0, "Eb"], [4, "B7"])] },
+] });
+const linesOf = (place, keys, names, from) => { let time = from; return names.map((name) => { playing(place, keys, [name], time); time += 1.6; return `${place.at.section}.${place.at.line}`; }); };
+
+test("the last lines taken again, though the sheet does not say so: it goes up with them, and then on", () => {
+  const place = new Place(four("")), keys = new Keys();
+  linesOf(place, keys, ["C", "Am", "F", "G", "Dm", "E", "Bb", "D"], 0);
+  assert.deepEqual(linesOf(place, keys, ["Dm", "E", "Bb", "D"], 12.8).slice(1), ["0.2", "0.3", "0.3"]);
+  assert.deepEqual(linesOf(place, keys, ["Gm", "A7", "Eb", "B7"], 19.2).slice(1), ["1.0", "1.1", "1.1"]);
+});
+
+test("a «(bis)» of the sheet is waited for in its own lines, and may be left out", () => {
+  const place = new Place(four(" (bis)")), keys = new Keys(), first = ["C", "Am", "F", "G", "Dm", "E", "Bb", "D"];
+  assert.equal(place.score.lines.length, 8);
+  linesOf(place, keys, first, 0);
+  assert.deepEqual(linesOf(place, keys, ["Dm", "E", "Bb", "D"], 12.8), ["0.4", "0.4", "0.5", "0.5"]);
+  const other = new Place(four(" (bis)")), more = new Keys();
+  linesOf(other, more, first, 0);
+  assert.deepEqual(linesOf(other, more, ["Gm", "A7", "Eb"], 12.8).slice(1), ["1.0", "1.1"]);
+});
+
 test("nobody plays: it stays where it is", () => {
   const place = new Place(song), keys = new Keys();
   playing(place, keys, ["C", "Am", "F", "G", "Dm", "Bb"]);

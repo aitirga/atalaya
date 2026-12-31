@@ -23,7 +23,10 @@ export const KNOBS = {
   free: 0.12, // what is not in the song: this much more like it than any place of it
   skip: 0.03, // a chord left out
   line: 0.02, // from the end of a line, to the start of it again
-  again: 0.02, // from the end of a part, the same again
+  bis: 0.06, // or up to the one before: the last two lines again, as the sheet may not say
+  half: 0.02, // from the end of a part, to its last four
+  over: 0.1, // from where a written «bis» begins, past it
+  again: 0.03, // from the end of a part, the same again
   other: 0.01, // or any other
   leap: 0.00003, // from anywhere, to the start of a line
   rest: 0.01, // from a chord to something that is not written
@@ -77,6 +80,11 @@ export class Place {
     });
     this.lineOpens = chords.map((_, i) => i).filter((i) => !i || this.lineAt[i] !== this.lineAt[i - 1]);
     this.lineOpen = Uint16Array.from(chords, (_, i) => this.lineOpens.findLast((from) => from <= i));
+    // Where a «bis» goes up to, from the last chord of each line; and past one that is written, from where it begins.
+    const above = (i, rows) => { const line = this.lineAt[i] - rows; return line >= 0 && lines[line].section === this.sectionAt[i] ? chords.findIndex((one) => one.line === line) : -1; };
+    this.up = chords.map((_, i) => above(i, 1));
+    this.far = chords.map((_, i) => above(i, 3));
+    this.past = chords.map((_, i) => (lines[this.lineAt[i]].copy ? chords.findIndex((one) => one.line === this.lineAt[i] + lines[this.lineAt[i]].copy) : -1));
     // Chords in the same place of parts that are alike last the same.
     const like = this.opens.map((from, p) => chords.slice(from, this.opens[p + 1] ?? this.count).map((one) => one.name).join(" "));
     this.twinAt = chords.map((_, i) => `${like[this.partAt[i]].length}.${like.indexOf(like[this.partAt[i]])}.${i - this.opens[this.partAt[i]]}`);
@@ -208,14 +216,20 @@ export class Place {
             };
             if (last) {
               const from = opens[this.partAt[i]];
-              const usual = 1 - knobs.again - knobs.other;
+              const up = this.up[i] > from ? knobs.bis : 0, far = this.far[i] > from ? knobs.half : 0;
+              const usual = 1 - knobs.again - knobs.other - up - far;
+              if (up) next(this.up[i], up);
+              if (far) next(this.far[i], far);
               if (i + 1 < count) next(i + 1, usual); else into[i * STAGES + k] += left * usual;
               next(from, knobs.again);
               for (const to of opens) next(to, knobs.other / opens.length);
             } else {
               const ends = this.lineAt[i + 1] !== this.lineAt[i];
               const again = ends ? knobs.line : 0, skip = i + 2 < count ? knobs.skip : 0;
-              next(i + 1, 1 - again - skip);
+              const up = ends && this.up[i] >= 0 ? knobs.bis : 0, over = ends && this.past[i + 1] > 0 ? knobs.over : 0;
+              next(i + 1, 1 - again - skip - up - over);
+              if (up) next(this.up[i], up);
+              if (over) next(this.past[i + 1], over);
               if (skip) next(i + 2, skip);
               if (again) next(this.lineOpen[i], again);
             }

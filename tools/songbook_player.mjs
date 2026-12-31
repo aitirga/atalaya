@@ -1,7 +1,7 @@
 // An invented pianist, for measuring how the sheet follows (songbook_follow.mjs). From a song's chords, the keys of a
 // rehearsal or of a party: its own bars, voicings, melody, pedal and mistakes; stops, and parts taken again. The same
 // seed plays the same. What is true at each moment comes with it.
-import { notesOf, syllables, unfolded } from "../atalaya/web/static/songbook/model.js";
+import { notesOf, opened, syllables, unfolded } from "../atalaya/web/static/songbook/model.js";
 
 export const random = (seed) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -12,7 +12,7 @@ export const random = (seed) => () => {
 
 /** The parts with their chords in beats, as somebody sings them: the sheet does not say, and equal parts are equal. */
 export function barsOf(song, beats, r) {
-  const known = new Map();
+  const known = new Map(), written = opened(song).sections.map((one) => ({ lines: one.lines.filter((line) => line.text || line.chords.length) }));
   return unfolded(song).sections.map((section, s) => {
     const lines = section.lines.filter((line) => line.text || line.chords.length);
     const names = JSON.stringify([section.kind, lines.map((line) => line.chords.map((one) => one.name))]);
@@ -32,12 +32,33 @@ export function barsOf(song, beats, r) {
       const end = Math.max(total, starts.at(-1) + half);
       return { hold: starts[0], chords: over.map((one, i) => ({ name: one.name, beats: (starts[i + 1] ?? end) - starts[i] })) };
     }));
-    return { s, lines: known.get(names) };
+    const { lines: own } = written[s];
+    return { s, lines: known.get(names), copies: own.length === lines.length ? own.map((line) => line.again || 0) : [] };
   }).filter((part) => part.lines.some((line) => line.chords.length));
 }
 
-/** What is played, and in what order: `party` is through, perhaps with a part again or left out; `rehearse` stops and goes back. */
+/** What is played, and in what order: `party` is through, perhaps with a part again or left out; `rehearse` stops and
+ * goes back; `bis`, through, taking again the last lines or the whole part though the sheet does not say so, and not
+ * always when it does. */
 function route(parts, how, r) {
+  if (how === "bis") return parts.flatMap(({ lines, copies }, part) => {
+    const out = [];
+    let from = 0;
+    const add = (one) => out.push({ part, pause: 0, ...one });
+    for (let l = 1; l <= lines.length; l++) {
+      let copy = 0;
+      while (copies[l + copy]) copy++; // written: the lines from `l` are those before, again
+      if (copy && r() < 0.3) { add({ from, to: l }); from = l += copy; l--; continue; }
+      const end = l === lines.length;
+      if (copy || copies[l - 1] || (l % 2 && !end) || r() > (end ? 0.45 : 0.15)) continue;
+      add({ from, to: l });
+      const kind = r();
+      add({ from: kind < 0.7 ? Math.max(0, l - 2) : kind < 0.85 || !end ? l - 1 : 0, to: l });
+      from = l;
+    }
+    if (from < lines.length) add({ from, to: Infinity });
+    return out;
+  });
   const whole = parts.map((_, i) => ({ part: i, from: 0, to: Infinity, pause: 0 }));
   if (how === "through") return whole;
   if (how === "party") {

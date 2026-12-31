@@ -1355,3 +1355,32 @@ async def test_rehearsal_generation_rejects_bad_input_and_bad_model_answers(api)
     assert set(api.assistant.structured.await_args.args[2]["properties"]["a"]["properties"]) == set(a)
     api.assistant.structured.side_effect = AssistantError("private message")
     assert b"private" not in await api.call("POST", path, 502, **six)
+
+
+async def test_a_song_found_outside_is_chosen_and_added_once(api, monkeypatch):
+    words = [f"{one} bederatzi hamar hamaika hamabi hamahiru" for one in ("Zazpi", "Zortzi", "Hamalau")]
+    song = songs.clean_song(
+        {
+            "title": "Zenbakiak",
+            "author": "Inor",
+            "sections": [{"kind": "verse", "lines": [{"text": one, "chords": []} for one in words]}],
+        }
+    )
+    offered = AsyncMock(return_value=[song])
+    monkeypatch.setattr(songs.finder, "offered", offered)
+    [one] = (await api.call("POST", "/api/songs/seek", words="zenbakiak"))["found"]
+    assert (one["title"], one["author"], one["here"], one["source"]) == ("Zenbakiak", "Inor", None, "")
+    assert one["verses"] == [words]
+    api.assistant.budget.take.assert_not_called()  # looking by the title costs nothing
+    before = len(api.store.songs)
+    added = await api.call("POST", "/api/songs/seek", take=one["key"])
+    assert len(added["songs"]) == before + 1 and added["id"] in added["book"]["songs"]
+    [again] = (await api.call("POST", "/api/songs/seek", words="zenbakiak", deep=True))["found"]
+    assert again["here"] == added["id"]
+    api.assistant.budget.take.assert_called_once()
+    twice = await api.call("POST", "/api/songs/seek", take=again["key"])
+    assert twice["here"] is True and len(twice["songs"]) == before + 1
+    await api.call("POST", "/api/songs/seek", 400, words="a")
+    await api.call("POST", "/api/songs/seek", 410, take="nothing")
+    offered.side_effect = songs.finder.SilentError
+    await api.call("POST", "/api/songs/seek", 503, words="zenbakiak")

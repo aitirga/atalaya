@@ -1320,6 +1320,13 @@ print or to follow on a phone.
   with the other reading when there is one. Photos that could not be sent wait to
   be tried again. A song can also be typed or pasted, its chords on the line above
   or in `[brackets]`.
+- **Buscar** looks for a song that is not here, by its title, who sings it or a piece of its
+  words. The songbooks with chords come first and then LRCLIB, an open library of lyrics;
+  both are free. Each version shows how it begins, and all its words when tapped, to choose
+  the right one; several can be added one after another. When nobody has that title, or none
+  is the one meant (**No es ninguna de estas**), the AI says which song has those words,
+  which takes one request of the budget. The same search is offered under the list for
+  whatever is written there.
 - **The editor**: drag a chord to its letter, on that line or another; tap one to
   change it, nudge it or take it away; tap a letter to put one there. The line is
   shown as it is on the sheet, cut out of its photo, beside its chord. **Revisar**

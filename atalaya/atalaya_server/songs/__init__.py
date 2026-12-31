@@ -49,6 +49,7 @@ from .store import MAX_SONGS, Songs, Stale, first_words, plain
 BASE = "/api/songs"
 PRIVATE = {"Cache-Control": "private, no-store"}
 MAX_JSON = 400_000
+MAX_OFFERS = 80  # songs found outside, kept until somebody takes one
 WAITING = "Leyendo la foto…"
 CALM_SECONDS = 5.0  # after a change, before looking for the chords and the recording of the songs that need them
 PAUSE_SECONDS = 4.0  # between a song and the next one, for those who give the chords
@@ -600,6 +601,62 @@ def setup(
             song["sections"] = [{"kind": "verse", "lines": []}]
         offer([one for one in songs.bare() if one is song])
         return reply(request, id=song["id"])
+
+    offers: dict[str, dict[str, Any]] = {}  # the songs found outside, until somebody takes one
+
+    async def seek_new(request: web.Request) -> web.Response:
+        """{words, deep}: the songs outside that it may be, to choose one. {take}: one of them, for the songbook.
+        Only `deep` spends: the model then says which song has those words."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if (key := body.get("take")) is not None:
+            if (found := offers.get(str(key))) is None:
+                raise web.HTTPGone(text="Ha pasado un rato. Vuelve a buscarla.")
+            if here := songs.like(found):
+                return reply(request, id=here["id"], here=True)
+            full()
+            source = {"source": found["source"]} if found.get("source") else {}
+            song = songs.add(found, **source)
+            offer([one for one in songs.bare() if one is song])
+            return reply(request, id=song["id"])
+        asked = words(body.get("words"), 80)
+        if len(plain(asked)) < 3:
+            raise web.HTTPBadRequest(text="Escribe el título o algo de la letra")
+        deep = body.get("deep") is True
+        if deep:
+            spend(request)
+        try:
+            found = [] if deep or not outside else await sources.songs_named(library, asked)
+            try:
+                found += await finder.offered(assistant, asked, deep=deep)
+            except finder.SilentError as error:
+                if not found:
+                    raise web.HTTPServiceUnavailable(
+                        text="La biblioteca de letras no contesta ahora. Prueba otra vez en un momento."
+                    ) from error
+        except (ai.AssistantError, TimeoutError) as error:
+            log.warning("a song could not be looked for: %s", error)
+            raise web.HTTPServiceUnavailable(text="No se pudo buscar ahora. Prueba otra vez.") from error
+        told = []
+        for song in found:
+            if not song["sections"]:
+                continue
+            key = secrets.token_hex(6)
+            offers[key] = song
+            here = songs.like(song)
+            told.append(
+                {
+                    "key": key,
+                    "title": song["title"],
+                    "author": song["author"],
+                    "verses": [[line["text"] for line in part["lines"]] for part in song["sections"]],
+                    "source": song["source"]["name"] if song.get("source") and sounds(song) else "",
+                    "here": here["id"] if here else None,
+                }
+            )
+        for old in list(offers)[:-MAX_OFFERS]:
+            del offers[old]
+        return web.json_response({"ok": True, "found": told}, headers=PRIVATE)
 
     async def think_again(request: web.Request) -> web.Response:
         """Chords for a song that has none, when somebody asks for them."""
@@ -1213,6 +1270,7 @@ def setup(
             web.post(f"{BASE}/photos", add_photo),
             web.get(BASE + r"/photos/{photo:[0-9a-f]{24}\.jpg}", photo, allow_head=False),
             web.post(f"{BASE}/read", read_photos),
+            web.post(f"{BASE}/seek", seek_new),
             web.get(f"{BASE}/book", book_pages, allow_head=False),
             web.put(f"{BASE}/batches", batch),
             web.put(f"{BASE}/book", set_book),

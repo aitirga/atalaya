@@ -7,8 +7,10 @@ import { firstWords } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Sheet } from "../sheet.js";
 
-export function Search({ value, onChange, label = "Título, autor o letra", onEnter }) {
-  return html`<label class="sc-search"><${Icon} name="search" /><input type="search" enterkeyhint="search" placeholder=${label} aria-label="Buscar canción" value=${value}
+export function Search({ value, onChange, label = "Título, autor o letra", onEnter, focus = false }) {
+  const field = useRef(null);
+  useEffect(() => { if (focus) field.current.focus({ preventScroll: true }); }, []);
+  return html`<label class="sc-search"><${Icon} name="search" /><input ref=${field} type="search" enterkeyhint="search" placeholder=${label} aria-label="Buscar canción" value=${value}
     onInput=${(event) => onChange(event.target.value)} onKeyDown=${(event) => { if (event.key === "Enter") onEnter?.(); }} />
     ${value && html`<button type="button" aria-label="Borrar la búsqueda" onClick=${() => onChange("")}><${Icon} name="x" /></button>`}</label>`;
 }

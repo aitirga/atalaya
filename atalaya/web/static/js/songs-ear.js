@@ -6,7 +6,7 @@
 // at once, each as likely as what has been heard so far makes it (a Bayesian filter, as score followers use). So the
 // tone may be any, since what tells places apart is how one chord follows another, and a wrong chord loses nothing.
 
-import { notesOf, syllables, unfolded } from "../songbook/model.js";
+import { notesOf, opened, syllables, unfolded } from "../songbook/model.js";
 
 const mod = (note) => ((note % 12) + 12) % 12;
 
@@ -148,8 +148,15 @@ function transform(re, im) {
  */
 export function scoreOf(song) {
   const rows = [];
+  const written = opened(song).sections; // the lines a «bis» sings again are known by `again` there
   unfolded(song).sections.forEach((section, s) => {
-    section.lines.filter((line) => line.text || line.chords.length).forEach((line, l) => rows.push({ line, s, l, long: syllables(line.text).length }));
+    const shown = (line) => line.text || line.chords.length;
+    const lines = section.lines.filter(shown), own = written[s].lines.filter(shown);
+    lines.forEach((line, l) => {
+      let copy = 0; // how many of them begin here
+      if (own.length === lines.length && own[l].again && !own[l - 1]?.again) while (own[l + copy]?.again) copy++;
+      rows.push({ line, s, l, long: syllables(line.text).length, copy });
+    });
   });
   const sung = rows.filter((row) => row.long).map((row) => row.long).sort((a, b) => a - b);
   const usual = sung[sung.length >> 1] || 8;
@@ -157,7 +164,7 @@ export function scoreOf(song) {
   const lines = [];
   const chords = [];
   const starts = [];
-  for (const { line, s, l, long } of rows) {
+  for (const { line, s, l, long, copy } of rows) {
     if (!l) starts.push(units);
     const beats = syllables(line.text);
     // Lines of a song last about the same, however many words they have; one of chords alone, what its chords do.
@@ -172,7 +179,7 @@ export function scoreOf(song) {
       if (i && place <= places[i - 1]) places[i] = Math.min(places[i - 1] + 1 / lasts, (places[i - 1] + 1) / 2);
       chords.push({ name: over[i].or || over[i].name, from: units + places[i] * lasts, line: lines.length });
     });
-    lines.push({ section: s, line: l, from: units, to: units + lasts });
+    lines.push({ section: s, line: l, from: units, to: units + lasts, ...(copy && { copy }) });
     units += lasts;
   }
   const known = chords.filter((chord) => notesOf(chord.name).length);
