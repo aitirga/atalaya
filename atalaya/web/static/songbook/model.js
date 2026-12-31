@@ -932,17 +932,54 @@ export function unfolded(song) {
     const { lines } = namedBy(song.sections, i) || section;
     return { ...section, lines: openLines(lines).map(({ bis, again, ...line }) => line) };
   });
-  sections.forEach((section, i) => {
-    if (!section.lines.length || hasChords(section)) return;
-    for (const one of sections.slice(0, i).reverse()) {
-      if (one.lines.length !== section.lines.length || !hasChords(one)) continue;
-      const placed = one.lines.map((line, j) => sameWords(line, section.lines[j]));
-      if (placed.includes(null)) continue;
-      sections[i] = { ...section, lines: section.lines.map((line, j) => ({ ...line, chords: placed[j] })) };
-      return;
+  return { ...song, sections: lend(sections) };
+}
+
+// ---- the chords a sheet leaves out ----------------------------------------------------------------------
+// Most sheets have them over the first verse only: the rest is sung to the same tune. A part with none takes those of
+// one with the same words, wherever it is, or else of the one whose tune fits its syllables best. `lent` says from
+// which: they are shown and followed, and are nobody's until somebody touches them.
+
+const FITS = 4; // syllables a line, more or less, between two verses with the same tune
+const CLOSE = 2; // and between a chorus and a verse, which seldom share it
+
+/** How far the tune of one part is from the words of another, in syllables a line. */
+function misfit(from, to) {
+  const pairs = pairLines(from.lines, to.lines);
+  const long = (lines, which) => which.reduce((sum, i) => sum + lengthOf(lines[i]), 0);
+  const met = pairs.reduce((sum, [mine, theirs]) => sum + Math.abs(long(from.lines, mine) - long(to.lines, theirs)), 0);
+  const left = (lines, side) => lines.reduce((sum, line, i) => sum + (pairs.some((pair) => pair[side].includes(i)) ? 0 : lengthOf(line)), 0);
+  return (met + left(from.lines, 0) / 2 + left(to.lines, 1)) / Math.max(1, to.lines.filter((line) => line.text).length);
+}
+
+function lend(sections) {
+  const own = sections.map((section) => section.lines.some((line) => line.text) && hasChords(section));
+  const sung = (from, to) => {
+    if (from.lines.length !== to.lines.length) return null;
+    const placed = from.lines.map((line, j) => sameWords(line, to.lines[j]));
+    return placed.includes(null) ? null : placed;
+  };
+  // The nearest before it first, and then those after it.
+  const others = (i) => sections.map((_, k) => k).filter((k) => own[k] && k !== i).sort((a, b) => (a > i) - (b > i) || Math.abs(a - i) - Math.abs(b - i));
+  return sections.map((section, i) => {
+    if (!section.lines.some((line) => line.text)) return section;
+    for (const k of others(i)) {
+      const placed = sung(sections[k], section);
+      if (!placed) continue;
+      if (!own[i]) return { ...section, lent: k, lines: section.lines.map((line, j) => ({ ...line, chords: placed[j] })) };
+      // With some of its own, only the lines left empty, if what it has agrees.
+      const gaps = section.lines.map((line, j) => !line.chords.length && placed[j].length > 0);
+      if (!gaps.includes(true) || section.lines.some((line, j) => line.chords.length && placed[j].length && said(line.chords) !== said(placed[j]))) continue;
+      return { ...section, lentLines: gaps, lines: section.lines.map((line, j) => (gaps[j] ? { ...line, chords: placed[j] } : line)) };
     }
+    if (own[i] || !["verse", "chorus", "bridge"].includes(section.kind)) return section;
+    const kin = others(i).filter((k) => sections[k].kind === section.kind);
+    const [from, limit] = kin.length ? [kin, FITS] : [others(i).filter((k) => ["verse", "chorus"].includes(sections[k].kind)), CLOSE];
+    const fits = from.map((k) => [k, misfit(sections[k], section)]).filter(([, far]) => far <= limit);
+    if (!fits.length) return section;
+    const [k] = fits.reduce((best, one) => (one[1] < best[1] ? one : best));
+    return { ...copyChords(sections[k], section), lent: k };
   });
-  return { ...song, sections };
 }
 
 /** The first words of a song, for its card. */

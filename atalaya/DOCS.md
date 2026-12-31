@@ -1496,7 +1496,7 @@ print or to follow on a phone.
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
   Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless
   you choose «Usar acordes de la hoja» for that part. Changing the bar count stops playback.
-  «Estilos» previews 26 backing styles in 4/4, 3/4 and 6/8 using the selected part’s chords.
+  «Estilos» previews 24 Basque, Christmas and popular styles in 2/4, 3/4, 4/4, 6/8 and 5/8 using the selected part’s chords.
   Switch styles or compare with the current rehearsal without restarting the loop. The switch
   lands on the next available downbeat. Choose instruments, intensity, bass movement, fills,
   swing and optional coordinated accents on even bars. Keep the tempo or opt

@@ -33,9 +33,11 @@ const inline = (written) => {
 
 test("whoever plays reads what is sung again in full, with its chords", () => {
   for (const [what, sections, [index, lines]] of unfold) {
+    if (what === "other words without chords") continue; // on paper they stay so; on screen the tune lends them
     const kept = { sections: sections.map(([kind, ...written]) => ({ kind, lines: written.map(inline) })) };
     const read = unfolded(kept).sections;
-    assert.deepEqual(read[index], { kind: sections[index][0], lines: lines.map(inline) }, what);
+    const { lent, ...part } = read[index]; // where its chords come from is told apart
+    assert.deepEqual(part, { kind: sections[index][0], lines: lines.map(inline) }, what);
     assert.equal(read.length, sections.length, "each part keeps its place, to follow who leads");
   }
 });

@@ -2,6 +2,7 @@
 // A diagnostic sequence of isolated chords. Resample the same piano notes as chord-sound.js.
 import { execFileSync } from "node:child_process";
 import { Ear, Follower, HOP, scoreOf } from "../atalaya/web/static/js/songs-ear.js";
+import { Place } from "../atalaya/web/static/js/songs-place.js";
 import { Pulse } from "../atalaya/web/static/js/songs-pulse.js";
 import { PATTERNS, RATE, renderBar } from "../atalaya/web/static/js/songs-rhythm.js";
 import { notesOf } from "../atalaya/web/static/songbook/model.js";
@@ -46,7 +47,7 @@ function measure(bpm, tone, noise, from, backing = false, before = 0) {
   const samplesPerBeat = Math.round(beat * rate);
   const pulse = new Pulse(rate);
   const drums = backing && renderBar(PATTERNS[0], bpm);
-  const follower = new Follower(score);
+  const follower = process.env.BEFORE ? new Follower(score) : new Place(null, { score });
   const control = before ? new Follower(score, { knobs: { ahead: Infinity } }) : null;
   const lock = timeToLock(), normal = timeToLock();
   let seed = 5, inputs = 0, frames = 0, near = 0, line = 0, absolute = 0, normalSec = null, lockSec = null;
@@ -89,4 +90,5 @@ const trials = [
   [88, 1, 0.018, 10, false, 5], [119, -3, 0.023, 14, false, 5],
   [103, 2, 0.015, 16, true, 6], [145, 0, 0.01, 8, true, 5],
 ];
-console.table(trials.map((trial) => measure(...trial)));
+const only = process.argv[2]?.split(",").map(Number);
+console.table(trials.filter((_, i) => !only || only.includes(i)).map((trial) => measure(...trial)));

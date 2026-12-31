@@ -1,3 +1,5 @@
+import { METERS } from "./songs-styles.js";
+
 // The beat is independent of the words per second. Keep just a few seconds of attacks, timed
 // by samples so that a late worklet message (e.g. while scrolling) cannot change the tempo.
 export const MIN_BPM = 45;
@@ -107,15 +109,16 @@ export class Pulse {
 // supplies the downbeat (first tap) and the meter. Reject partial/noisy measurements.
 export function grooveOf(hits, bpm, meter, downbeat = hits[0]?.time) {
   if (!bpm || hits.length < 5) return null;
-  const division = meter === "6/8" ? 3 : 2;
-  const size = meter === "4/4" ? 8 : 6;
+  const { group: division, cells: size } = METERS[meter];
   const step = 60 / bpm / division;
   if (hits.at(-1).time - hits[0].time < (size - division - 0.25) * step) return null;
   const peaks = Array(size).fill(0);
   for (const { time, strength } of hits) {
     const position = (time - downbeat) / step;
-    const at = Math.round(position);
-    if (Math.abs(position - at) <= 0.32) peaks[at % size] = Math.max(peaks[at % size], strength);
+    // The short note of a zortziko comes half an eighth late: it still belongs to its cell.
+    const cell = Math.floor(position), late = meter === "5/8" && [2, 4].includes(cell % size) && position - cell < 0.75;
+    const at = late ? cell : Math.round(position);
+    if (late || Math.abs(position - at) <= 0.32) peaks[at % size] = Math.max(peaks[at % size], strength);
   }
   const peak = Math.max(...peaks);
   if (!peak || peaks.filter((level) => level >= peak * 0.14).length < 2) return null;

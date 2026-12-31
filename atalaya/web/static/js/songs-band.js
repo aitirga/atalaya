@@ -4,7 +4,7 @@ import { notesOf, splitChord } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
 import { barCount, practiceFor, pulses } from "./songs-arrangement.js";
 import { RATE, renderBar, retirePlayback, swungStep } from "./songs-rhythm.js";
-import { drumRows, phraseRows } from "./songs-styles.js";
+import { METERS, chordCells, drumRows, kitOf, phraseRows, voiceOf } from "./songs-styles.js";
 import { monitor } from "./songs-volume.js";
 
 const SIZE = 4096;
@@ -20,29 +20,40 @@ const pluck = wave([1, 0.58, 0.39, 0.14, 0.23, 0.08, 0.12, 0.03]);
 const bow = wave([1, 0.52, 0.23, 0.2, 0.09, 0.06, 0.07]);
 const soft = wave([1, 0.19, 0.06]);
 
-// Slow, slightly detuned pairs for the sustained sounds. A pluck loses high harmonics first.
-function voice(into, note, start, end, track, level) {
+const reed = wave([1, 0.72, 0.8, 0.5, 0.46, 0.28, 0.24, 0.14, 0.1, 0.06]);
+
+// Seconds of attack and release, how fast a string fades (0 while it is held) and how far apart
+// its slightly detuned pairs are. The two reeds of a trikitixa beat against each other.
+const VOICES = {
+  bass: { table: round, attack: 0.007, release: 0.03, fade: 2 },
+  guitar: { table: pluck, attack: 0.003, release: 0.04, fade: 3.8 },
+  strings: { table: bow, attack: 0.095, release: 0.1, detune: 0.0031 },
+  pad: { table: soft, attack: 0.18, release: 0.14, detune: 0.0019 },
+  reed: { table: reed, attack: 0.014, release: 0.035, detune: 0.0042 },
+};
+
+/** Add a note (MIDI number) to `into`, between two samples. `sound`: bass, guitar, reed, strings or pad. */
+export function voice(into, note, start, end, sound, level) {
   const length = end - start;
   if (length < 2) return;
+  const { table, fade = 0, detune = 0, ...edges } = VOICES[sound];
   const step = SIZE * 440 * 2 ** ((note - 69) / 12) / RATE;
-  const table = [null, round, pluck, bow, soft][track];
-  const attack = Math.min(length * 0.32, RATE * [0, 0.007, 0.003, 0.095, 0.18][track]);
-  const release = Math.min(length * 0.35, RATE * [0, 0.03, 0.04, 0.1, 0.14][track]);
-  const decay = Math.exp(-(track === 1 ? 2 : 3.8) / RATE);
+  const attack = Math.min(length * 0.32, RATE * edges.attack);
+  const release = Math.min(length * 0.35, RATE * edges.release);
+  const decay = Math.exp(-fade / RATE);
   const mellow = Math.exp(-13 / RATE);
-  const offset = track === 3 ? 0.0031 : 0.0019;
   let amplitude = level, brightness = 1;
   for (let i = 0; i < length; i++) {
     const phase = i * step;
     const mask = SIZE - 1;
     const raw = table[phase & mask];
     let sample;
-    if (track <= 2) {
+    if (fade) { // a string loses its high harmonics first
       sample = raw * brightness + round[phase & mask] * (1 - brightness);
       amplitude *= decay;
       brightness *= mellow;
     } else {
-      sample = (raw + table[(phase * (1 + offset)) & mask] + table[(phase * (1 - offset)) & mask]) / 3;
+      sample = (raw + table[(phase * (1 + detune)) & mask] + table[(phase * (1 - detune)) & mask]) / 3;
     }
     const edge = Math.min(1, i / attack, (length - 1 - i) / release);
     into[start + i] += sample * amplitude * edge * (2 - edge);
@@ -64,23 +75,24 @@ export function bassNote(mode, bass, hand, index, count, next, root = bass) {
   return tones.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0] ?? bass;
 }
 
-// Divide a bar evenly among its written chords. A held sound follows a chord change even
+// Divide a bar among its written chords (evenly, but for a 5/8). A held sound follows a chord change even
 // between two grid cells. A rest anywhere before the first attack remains silent.
-function harmonicTrack(track, part, bar, length, following) {
+function harmonicTrack(track, part, bar, length, following, meter) {
   const chords = part.bars[bar];
   const stem = new Float32Array(length);
   const row = part.rows[track + 2];
   const attacks = [];
   for (let i = 0; i < row.length; i++) if (+row[i]) attacks.push(i);
   if (!attacks.length) return stem;
+  const sound = [null, "bass", voiceOf(part), "strings", "pad"][track];
+  const bounds = [...chordCells(meter, chords.length), row.length];
   chords.forEach((name, index) => {
     const [bass, ...hand] = notesOf(name);
     if (!hand.length) return;
-    const from = index * row.length / chords.length;
-    const to = (index + 1) * row.length / chords.length;
+    const from = bounds[index], to = bounds[index + 1];
     const starts = attacks.filter((step) => step >= from && step < to);
     if (attacks[0] < from && starts[0] !== from) starts.unshift(from);
-    const frame = (step) => Math.round((step === from || step === to ? step : Math.min(to, swungStep(step, part.swing))) / row.length * length);
+    const frame = (step) => Math.round((step === from || step === to ? step : Math.min(to, swungStep(step, part.swing, meter))) / row.length * length);
     const pick = track === 2 && part.guitar === "pick";
     const next = chords[index + 1] ?? following;
     const target = track === 1 && part.bass === "connect" && next ? notesOf(next)[0] : null;
@@ -89,22 +101,22 @@ function harmonicTrack(track, part, bar, length, following) {
     starts.forEach((step, k) => {
       const first = frame(step), until = frame(pick ? to : (starts[k + 1] ?? to));
       const strength = row[step] === "2" ? 1 : 0.7;
-      const strum = track === 2 && !pick;
+      const strum = sound === "guitar" && !pick;
       const order = track === 1 ? [bassNote(part.bass, bass, hand, k, starts.length, target, root)] :
         pick ? [notes[k % notes.length]] : strum && k % 2 ? [...notes].reverse() : notes;
-      const peak = [0, 0.32, pick ? 0.26 : 0.21, 0.21, 0.17][track] * strength / Math.sqrt(order.length);
+      const peak = [0, 0.32, sound === "reed" ? 0.3 : pick ? 0.26 : 0.21, 0.21, 0.17][track] * strength / Math.sqrt(order.length);
       order.forEach((note, i) => {
         const delay = strum ? Math.min(RATE * 0.013, (until - first) / (order.length * 2)) : 0;
         const start = first + Math.round(i * delay);
-        const end = pick ? Math.min(until, start + Math.round(RATE * 0.8)) : until;
-        voice(stem, note, start, end, track, peak);
+        const end = Math.min(until, start + Math.round(RATE * (pick ? 0.8 : sound === "reed" ? 0.42 : Infinity)));
+        voice(stem, note, start, end, sound, peak);
       });
     });
   });
   return stem;
 }
 
-const drums = (meter, part, bar) => ({ meter, rows: drumRows(part, bar, meter), swing: part.swing });
+const drums = (meter, part, bar) => ({ meter, rows: drumRows(part, bar, meter), swing: part.swing, kit: kitOf(part) });
 // Resolve the real next chord, including a partial loop or a section boundary.
 // A bar of silence must break the link, even when the next part has a chord.
 function followingBass(plan, part, bar, span) {
@@ -118,8 +130,8 @@ const barKey = (part, bar, meter, following) => [part.bars[bar], following, phra
 export function renderStems(plan, part, bar, following = followingBass(plan, part, bar)) {
   const rows = phraseRows(part, bar, plan.meter);
   const playing = { ...part, rows };
-  const kit = renderBar({ meter: plan.meter, rows: rows.slice(0, 3), swing: part.swing }, plan.bpm);
-  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, playing, bar, kit.length, following))];
+  const kit = renderBar({ meter: plan.meter, rows: rows.slice(0, 3), swing: part.swing, kit: kitOf(part) }, plan.bpm);
+  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, playing, bar, kit.length, following, plan.meter))];
 }
 
 // Leave room for simultaneous accents at full channel levels, in both playback and WAV.
@@ -165,7 +177,7 @@ export async function exportBand(plan, progress = () => {}, signal) {
 // A bar uses the Web Audio clock. The timer only fills the next buffer in advance and displays
 // the current beat. Volume/mute change even within the current bar. Other pattern edits enter
 // on bar boundaries. Structural edits still stop the transport first.
-export function playBand({ read, startId, startBar = 0, loop, practice, repeat = false, countIn, volume, sink = "", position, done, failed }) {
+export function playBand({ read, startId, startBar = 0, loop, practice, repeat = false, countIn, volume, sink = "", lead = null, position, done, failed }) {
   const initial = read();
   const firstSection = initial.parts.findIndex((part) => part.id === startId);
   if (firstSection < 0) throw new RangeError("Parte de ensayo");
@@ -176,7 +188,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
   const previous = session?.type;
   const context = new AudioContext();
   const { input: master, volume: setVolume } = monitor(context, volume);
-  let closed = false, timer, start, nextAt, lastBeat, countBpm;
+  let closed = false, timer, start, nextAt, lastBeat, countBpm, leap = null;
   // The A/B sheet has its own transport. Watch the route for that player as well, even
   // when the main controls underneath the sheet are not playing anything.
   const devices = sink && globalThis.navigator?.mediaDevices;
@@ -200,7 +212,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
   };
   const sounds = (plan, part, index) => {
     const following = followingBass(plan, part, index, span ?? (repeat ? { first: 0, last: part.bars.length - 1 } : null));
-    const key = JSON.stringify([plan.meter, plan.bpm, part.guitar, part.bass, part.swing, barKey(part, index, plan.meter, following)]);
+    const key = JSON.stringify([plan.meter, plan.bpm, kitOf(part), voiceOf(part), part.guitar, part.bass, part.swing, barKey(part, index, plan.meter, following)]);
     let entry = cache.get(key);
     if (entry) cache.delete(key);
     else {
@@ -242,6 +254,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
   const after = (now) => {
     const { section, bar, number } = now;
     const plan = read();
+    if (leap && now.leap !== leap && plan.parts[leap.section]?.bars[leap.bar]) return { ...leap, number: number + 1, leap };
     const last = span?.last ?? plan.parts[section].bars.length - 1;
     if (bar < last) return { section, bar: bar + 1, number: number + 1 };
     if (span || repeat) return { section, bar: span?.first ?? 0, number: number + 1 };
@@ -252,11 +265,18 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
     pending.pop();
     nextAt = entry.at;
   };
-  const queue = ({ section, bar, number }, replace = null) => {
+  /** When a moment of the audio clock is heard, by the clock of the page's events. */
+  const heardAt = (time) => {
+    const { contextTime, performanceTime } = context.getOutputTimestamp?.() || {};
+    return performanceTime > 0 ? performanceTime / 1000 + time - contextTime : performance.now() / 1000 + time - context.currentTime + (context.outputLatency || 0);
+  };
+  const queue = ({ section, bar, number, leap: from }, replace = null) => {
     const plan = read();
     const part = plan.parts[section];
     const lap = span ? Math.floor(number / (span.last - span.first + 1)) + 1 : 1;
-    const bpm = span?.step ? Math.min(plan.bpm, span.initial + (lap - 1) * span.step) : plan.bpm;
+    const before = pending.at(replace ? -2 : -1);
+    const led = !span?.step && before && lead?.({ at: heardAt(before.at), seconds: before.seconds, beats: pulses(before.plan.meter), bpm: before.bpm }, plan.bpm);
+    const bpm = span?.step ? Math.min(plan.bpm, span.initial + (lap - 1) * span.step) : led || plan.bpm;
     const { buffers, seconds } = sounds(bpm === plan.bpm ? plan : { ...plan, bpm }, part, bar);
     if (replace) {
       // Synthesis can take longer than expected on an older tablet. Never
@@ -269,7 +289,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
     const voices = buffers.map((audio, i) => source(audio, gainOf(part, i), nextAt));
     // Keep what is really playing, even if the user picks a different
     // tempo, meter or take while this bar is in progress.
-    pending.push({ at: nextAt, seconds, section, bar, number, lap, bpm, voices, chords: part.bars[bar], plan });
+    pending.push({ at: nextAt, seconds, section, bar, number, leap: from, lap, bpm, voices, chords: part.bars[bar], plan });
     nextAt += seconds;
   };
   const tick = () => {
@@ -283,13 +303,15 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       while (pending.length && pending[0].at + pending[0].seconds <= time) pending.shift();
       if (!pending.length) { close(); done(); return; }
       const now = pending[0];
+      if (leap && now.leap === leap) leap = null; // it is there
       const count = !!countIn && now.number === 0 && time < now.at;
       const elapsed = Math.max(0, time - (count ? start : now.at));
       const meter = now.plan.meter;
       const beats = pulses(meter);
       const beat = Math.min(beats - 1, Math.floor(elapsed / (count ? now.at - start : now.seconds) * beats));
       // Three chords in four beats and four in 6/8 both change between beat markers.
-      const chord = count ? 0 : Math.floor(elapsed / now.seconds * now.chords.length);
+      const cell = elapsed / now.seconds * METERS[meter].cells;
+      const chord = count ? 0 : Math.max(0, chordCells(meter, now.chords.length).findLastIndex((at) => cell >= at));
       const key = `${now.number}/${count}/${beat}/${chord}/${pending.length}`;
       if (key === lastBeat) return;
       lastBeat = key;
@@ -350,6 +372,12 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       // Avoid accidentally trapping the *next* section if the touch was late.
       if (on && pending.some((entry) => entry.section !== section)) repeat = false;
       return repeat;
+    },
+    /** Go on from another place at the next bar: whoever plays is there. */
+    jump(section, bar) {
+      if (closed || span || !read().parts[section]?.bars[bar]) return;
+      leap = { section, bar };
+      refresh();
     },
     mix() {
       for (const queued of pending) {

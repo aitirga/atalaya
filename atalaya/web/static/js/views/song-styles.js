@@ -6,7 +6,7 @@ import { Pills } from "../pills.js";
 import { Portal, Sheet } from "../sheet.js";
 import { audible } from "../songs-band.js";
 import { makeBase } from "../songs-bases.js";
-import { BASSES, applyBase, arrangePart, intensityOf, styleOf, stylesFor } from "../songs-styles.js";
+import { BASSES, METERS, applyBase, arrangePart, intensityOf, maxSwing, styleOf, stylesFor } from "../songs-styles.js";
 import { AuditionCue, useAudition } from "./song-audition.js";
 import { Bases } from "./song-bases.js";
 import { Monitor, MutedMonitor } from "./song-output.js";
@@ -49,7 +49,8 @@ export function StyleBrowser({ plan, part, notation, band, close, accept, genera
       if (style.pattern) return applyBase(one, style, config);
       return arrangePart(one, style, { ...config, adapt: all && config.adapt });
     });
-    return { parts, bpm: config.tempo ? style.bpm : plan.bpm, meter: style.meter };
+    return { parts, bpm: config.tempo ? style.bpm : plan.bpm, meter: style.meter,
+      ...(plan.pickup < METERS[style.meter].cells && { pickup: plan.pickup }) };
   };
   const selected = (next) => next.parts.find((one) => one.id === part.id);
   const play = (next, label) => audition.listen(next, selected(next), "after", label);
@@ -76,7 +77,7 @@ export function StyleBrowser({ plan, part, notation, band, close, accept, genera
       subtitle=${`${part.name} · ${next.bpm} BPM · ${style.meter}`} expanded onClose=${exit}>
     <div class="sa-styles">
       <div class="sa-style-head">
-        <${Pills} label="Compás del estilo" options=${["4/4", "3/4", "6/8", { value: "mine", label: "Mis bases" }]}
+        <${Pills} label="Compás del estilo" options=${[...Object.keys(METERS), { value: "mine", label: "Mis bases" }]}
           value=${custom ? "mine" : style.meter} onChange=${(meter) => meter === "mine" ? recall(current) : pick(stylesFor(meter)[0])} />
         ${!custom && !changedMeter && html`<button type="button" class="btn small" onClick=${() => { stop(); generate(style.id); }}><${Icon} name="sparkles" />Variaciones</button>`}
       </div>
@@ -103,8 +104,8 @@ export function StyleBrowser({ plan, part, notation, band, close, accept, genera
         <${BassPicker} value=${bass} change=${(bass) => update({ bass })} /></div>`}
       ${!custom && html`<div class="sa-style-head"><strong>Intensidad</strong>
         <${Pills} label="Intensidad" options=${intensity} value=${energy} onChange=${(energy) => update({ energy })} /></div>`}
-      ${style.meter !== "6/8" && html`<label class="sa-swing">Swing
-        <input type="range" min="50" max="67" value=${swing} onInput=${(e) => update({ swing: +e.target.value }, false)}
+      ${maxSwing(style.meter) > 50 && html`<label class="sa-swing">Swing
+        <input type="range" min="50" max=${maxSwing(style.meter)} value=${swing} onInput=${(e) => update({ swing: +e.target.value }, false)}
           onChange=${(e) => update({ swing: +e.target.value })} />
         <output>${swing === 50 ? "Recto" : `${swing} %`}</output></label>`}
       <label class="sr-check"><input type="checkbox" checked=${fills} onChange=${() => update({ fills: !fills })} />Remates de batería cada cuatro compases y al final</label>

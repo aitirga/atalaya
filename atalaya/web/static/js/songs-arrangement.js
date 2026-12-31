@@ -1,8 +1,8 @@
 // A rehearsal is separate from the printed sheet. The sheet supplies chords, never bar lengths.
 // One row per voice, one character per eighth, just like the small drum machine in the stand.
 import { readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
-import { PATTERNS, division } from "./songs-rhythm.js";
-import { BASSES, applyBase, arrangePart, styleRows, stylesFor } from "./songs-styles.js";
+import { PATTERNS } from "./songs-rhythm.js";
+import { BASSES, METERS, STYLES, applyBase, arrangePart, maxSwing, strongCells, styleRows, stylesFor } from "./songs-styles.js";
 import { MIN_BPM, MAX_BPM } from "./songs-pulse.js";
 
 export const MAX_PARTS = 48, MAX_BARS = 512, PART_BARS = 64;
@@ -16,7 +16,7 @@ export const TRACKS = [
 ];
 export const barCount = (plan) => plan.parts.reduce((sum, part) => sum + part.bars.length, 0);
 export const patternFor = (meter) => PATTERNS.find((one) => one.meter === meter);
-export const pulses = (meter) => patternFor(meter).rows[0].length / division({ meter });
+export const pulses = (meter) => METERS[meter].pulses;
 export const duration = (plan) => barCount(plan) * pulses(plan.meter) * 60 / plan.bpm;
 
 // Mixer edits have identical scope at the desk and on stage. Only the desk
@@ -67,8 +67,8 @@ export const cleanName = (name) => name.normalize("NFC").replace(/[\u0000-\u001f
 // Local storage can contain an old or interrupted draft. Never feed an invalid
 // tempo or an unbounded arrangement to the audio engine on an offline start.
 export function validPlan(plan) {
-  const size = patternFor(plan?.meter)?.rows[0].length;
-  if (!size || !Number.isInteger(plan.bpm) || plan.bpm < MIN_BPM || plan.bpm > MAX_BPM ||
+  const size = Object.hasOwn(METERS, plan?.meter) && METERS[plan.meter].cells;
+  if (!size || ("pickup" in plan && !(Number.isInteger(plan.pickup) && plan.pickup >= 0 && plan.pickup < size)) || !Number.isInteger(plan.bpm) || plan.bpm < MIN_BPM || plan.bpm > MAX_BPM ||
       !Array.isArray(plan.parts) || !plan.parts.length || plan.parts.length > MAX_PARTS) return false;
   const ids = new Set();
   let total = 0;
@@ -80,7 +80,7 @@ export function validPlan(plan) {
         ("bass" in part && !BASSES.some(({ value }) => value === part.bass)) ||
         ("fills" in part && typeof part.fills !== "boolean") ||
         ("vary" in part && typeof part.vary !== "boolean") ||
-        ("swing" in part && (!Number.isInteger(part.swing) || part.swing < 50 || part.swing > (plan.meter === "6/8" ? 50 : 67))) ||
+        ("swing" in part && (!Number.isInteger(part.swing) || part.swing < 50 || part.swing > maxSwing(plan.meter))) ||
         !Array.isArray(part.bars) || !part.bars.length || part.bars.length > PART_BARS) return false;
     ids.add(part.id);
     total += part.bars.length;
@@ -96,19 +96,23 @@ export function validPlan(plan) {
 
 // A PUT may have succeeded even if its answer never arrived. Python serializes
 // the same fields in a different order from a new part built in the browser.
-const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on", "style", "bass", "swing", "fills", "vary"];
+const FIELDS = ["meter", "bpm", "pickup", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on", "style", "bass", "swing", "fills", "vary"];
 export const samePlan = (a, b) => a === b || !!a && !!b && JSON.stringify(a, FIELDS) === JSON.stringify(b, FIELDS);
 
 export function newPart(pattern, kind = "verse", name = KINDS[kind]) {
-  const size = pattern.rows[0].length;
-  const long = "1".padEnd(size, "0");
-  const base = { "4/4": ["20001000", "20110101"], "3/4": ["200000", "201010"], "6/8": ["200100", "201101"] };
+  const { cells } = METERS[pattern.meter];
+  const long = "1".padEnd(cells, "0");
+  // The bass and the chords of the same rhythm wait under its drums. One of before starts plain.
+  const style = STYLES.find((one) => one.id === pattern.id && one.meter === pattern.meter);
+  const strong = strongCells(pattern.meter);
+  const plain = Array.from({ length: cells }, (_, i) => +strong.includes(i)).join("");
   return {
     id: id(), name, kind, bars: [[], [], [], []],
-    rows: [...pattern.rows, ...base[pattern.meter], long, long],
+    rows: [...pattern.rows, style?.low ?? plain, style?.hand ?? plain, long, long],
     levels: [72, 65, 66, 52, 48],
     on: [true, false, false, false, false],
-    guitar: "strum",
+    guitar: style?.guitar ?? "strum",
+    ...(style && { style: style.id, bass: style.bass }),
     ...(pattern.swing > 50 && { swing: pattern.swing }),
   };
 }
@@ -176,7 +180,7 @@ export function splitPart(part, at) {
 }
 
 export function changeMeter(plan, meter) {
-  const size = patternFor(meter).rows[0].length;
+  const { cells: size } = METERS[meter];
   // Preserve custom downbeats and place other hits on the nearest eighth of the new bar.
   const adapt = (row) => {
     const cells = Array(size).fill(0);
@@ -187,8 +191,9 @@ export function changeMeter(plan, meter) {
     return cells.join("");
   };
   if (meter === plan.meter) return plan;
-  return { ...plan, meter, parts: plan.parts.map(({ style, swing, ...part }) => ({
-    ...part, ...(meter !== "6/8" && swing && { swing }), rows: part.rows.map(adapt),
+  const { pickup, ...rest } = plan;
+  return { ...rest, meter, ...(pickup < size && { pickup }), parts: plan.parts.map(({ style, swing, ...part }) => ({
+    ...part, ...(swing && maxSwing(meter) === maxSwing(plan.meter) && { swing }), rows: part.rows.map(adapt),
   })) };
 }
 
@@ -218,14 +223,15 @@ export function localChoices(plan, part, tracks, energy, random = Math.random, s
   const choose = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
   const base = preferred ?? choose(options);
   const contrast = preferred ?? choose(options.filter((style) => style !== base));
-  const group = division(plan);
-  const weak = [...part.rows[0]].map((_, i) => i).filter((i) => i % group);
+  const { cells: size, group } = METERS[plan.meter];
+  const strong = strongCells(plan.meter);
+  const weak = [...part.rows[0]].map((_, i) => i).filter((i) => !strong.includes(i));
+  const halfway = plan.meter === "5/8" ? 3 : size / 2, late = plan.meter === "5/8" ? 1 : size - group;
   const indices = TRACKS.filter(({ key }) => tracks.includes(key)).flatMap(({ rows }) => rows);
   const create = (style, second) => {
     const rows = [...part.rows];
     const drive = Math.max(0, Math.min(2, energy + (part.kind === "chorus" ? 1 : ["intro", "bridge", "end"].includes(part.kind) ? -1 : 0)));
     const shape = styleRows(style, drive).map((row) => [...row]);
-    const size = rows[0].length;
     const nearby = choose(plan.parts);
     const reply = choose(weak);
     for (const i of indices) {
@@ -248,7 +254,7 @@ export function localChoices(plan, part, tracks, energy, random = Math.random, s
       }
       // Long layers articulate at most once more, with a different entrance
       // for strings and pad so they don't double every attack.
-      if (i >= 5 && second) row[i === 5 ? Math.floor(size / 2) : size - group] = i === 5 ? "2" : "1";
+      if (i >= 5 && second) row[i === 5 ? halfway : late] = i === 5 ? "2" : "1";
       rows[i] = row.join("");
     }
     const guitar = second && style.guitar === base.guitar ? (base.guitar === "pick" ? "strum" : "pick") : style.guitar;
@@ -267,7 +273,7 @@ export function localChoices(plan, part, tracks, energy, random = Math.random, s
   }
   if (indices.length && same(a, b)) {
     const i = indices[0];
-    const at = i >= 5 ? Math.floor(b.rows[i].length / 2) : choose(weak);
+    const at = i >= 5 ? halfway : choose(weak);
     const hit = b.rows[i][at] === "2" ? "1" : "2";
     b.rows[i] = b.rows[i].slice(0, at) + hit + b.rows[i].slice(at + 1);
   }

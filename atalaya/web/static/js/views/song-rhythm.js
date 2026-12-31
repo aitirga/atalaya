@@ -7,6 +7,7 @@ import { Portal, Sheet } from "../sheet.js";
 import { MIC_PROBLEMS, useSongMic } from "../songs-listen.js";
 import { MIN_BPM, MAX_BPM, tapTempo } from "../songs-pulse.js";
 import { PATTERNS, DRUMS, division, editHit, exportRhythm, playRhythm } from "../songs-rhythm.js";
+import { METERS } from "../songs-styles.js";
 import { validVolume } from "../songs-volume.js";
 import { readPref, writePref } from "../store.js";
 import { Monitor, MutedMonitor, Output, useSongOutput } from "./song-output.js";
@@ -115,7 +116,7 @@ function Controls({ ear, config, update, playing, player, toggle, error, output 
       <button type="button" class="btn" disabled=${playing || (shared && !ear.bpm)} onClick=${detect}><${Icon} name="mic" />${shared ? ear.bpm ? `Usar ${ear.bpm} BPM` : "Escuchando…" : measuring ? "Cancelar" : "Detectar"}</button>
     </div>
     <p class="sg-note" role="status">${playing ? "Tempo fijo mientras tocas. Detén la base para cambiarlo." : help}</p>
-    <${Pills} label="Compás del ritmo" disabled=${playing} value=${pattern.meter} options=${["4/4", "3/4", "6/8"]}
+    <${Pills} label="Compás del ritmo" disabled=${playing} value=${pattern.meter} options=${Object.keys(METERS)}
       onChange=${(meter) => update({ pattern: PATTERNS.find((one) => one.meter === meter) })} />
     <div class="sr-styles" role="group" aria-label="Patrón">
       ${PATTERNS.filter((one) => one.meter === pattern.meter).map((one) => html`<button type="button" disabled=${playing} aria-pressed=${String(pattern.name === one.name)} onClick=${() => update({ pattern: one })}>${one.name}</button>`)}

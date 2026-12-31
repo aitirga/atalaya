@@ -6,11 +6,13 @@ import {
   fromSheet, localChoices, mixPlan, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, sheetCues, splitPart, validPlan,
 } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { findBar, followEdits, linkSheet } from "../../atalaya/web/static/js/songs-cues.js";
-import { audible, bassNote, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
+import { audible, bassNote, exportBand, mixBar, playBand, renderStems, voice } from "../../atalaya/web/static/js/songs-band.js";
 import { MAX_BASES, makeBase, readBases } from "../../atalaya/web/static/js/songs-bases.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
 import { PATTERNS, RATE, renderBar, retirePlayback, swungStep } from "../../atalaya/web/static/js/songs-rhythm.js";
-import { BASSES, STYLES, applyBase, arrangePart, drumRows, intensityOf, phraseRows, styleOf, styleRows, stylesFor } from "../../atalaya/web/static/js/songs-styles.js";
+import {
+  BASSES, FAMILIES, METERS, STYLES, applyBase, arrangePart, chordCells, drumRows, intensityOf, kitOf, maxSwing, phraseRows, strongCells, styleOf, styleRows, stylesFor, voiceOf,
+} from "../../atalaya/web/static/js/songs-styles.js";
 import { notesOf } from "../../atalaya/web/static/songbook/model.js";
 
 const song = {
@@ -151,6 +153,11 @@ test("reordering, resizing, splitting, variations and meter edits preserve the o
   assert.ok(waltz.parts[0].rows.every((row, i) => row.length === 6 && row[0] === part.rows[i][0]));
   assert.equal(pulses(waltz.meter), 3);
   assert.equal(pulses(changeMeter(plan, "6/8").meter), 2);
+  for (const [meter, { cells }] of Object.entries(METERS)) {
+    const changed = changeMeter(plan, meter);
+    assert.ok(validPlan(changed), meter);
+    assert.ok(changed.parts[0].rows.every((row) => row.length === cells));
+  }
   assert.deepEqual(before, plan);
 });
 
@@ -172,8 +179,10 @@ test("local generation always contrasts its two proposals and alters only select
 });
 
 test("each preset is playable at every intensity without touching the song, gains or unselected channels", () => {
-  assert.equal(new Set(STYLES.map((style) => style.id)).size, 26);
-  assert.deepEqual(["4/4", "3/4", "6/8"].map((meter) => stylesFor(meter).length), [15, 5, 6]);
+  assert.equal(new Set(STYLES.map((style) => style.id)).size, STYLES.length);
+  assert.ok(Object.keys(METERS).every((meter) => stylesFor(meter).length > 1));
+  for (const { value } of FAMILIES) assert.ok(STYLES.filter((style) => style.family === value).length > 4);
+  assert.ok(STYLES.every((style) => FAMILIES.some(({ value }) => value === style.family)));
   const original = band().parts[0];
   original.on[0] = false;
   original.levels[3] = 0;
@@ -184,7 +193,8 @@ test("each preset is playable at every intensity without touching the song, gain
       const plan = { meter: style.meter, bpm: style.bpm, parts: [part] };
       assert.equal(styleOf(part, plan.meter), style);
       assert.equal(intensityOf(part, style), energy);
-      assert.ok(validPlan(plan));
+      assert.ok(validPlan(plan), style.id);
+      assert.deepEqual([kitOf(part), voiceOf(part)], [style.kit, style.voice]);
       assert.ok(part.rows.every((row) => /[12]/.test(row)));
       assert.deepEqual(part.bars, before.bars);
       assert.deepEqual(part.levels, before.levels);
@@ -215,20 +225,78 @@ test("each preset is playable at every intensity without touching the song, gain
 test("new fields are optional, are part of the arrangement history and survive only compatible meter changes", () => {
   const original = band(), part = original.parts[0];
   const changed = (patch) => ({ ...original, parts: [{ ...part, ...patch }] });
-  for (const patch of [{ style: "pop" }, { bass: "octave" }, { swing: 65 }, { fills: false }, { vary: true }]) {
+  for (const patch of [{ style: "ballad" }, { bass: "octave" }, { swing: 65 }, { fills: false }, { vary: true }]) {
     assert.ok(!samePlan(original, changed(patch)));
     assert.ok(validPlan(changed(patch)));
   }
   for (const patch of [{ style: {} }, { bass: "wrong" }, { swing: 70 }, { swing: 51.4 }, { fills: 1 }, { vary: 1 }]) {
     assert.ok(!validPlan(changed(patch)));
   }
-  const compound = changeMeter(changed({ style: "swing", bass: "connect", swing: 66 }), "6/8");
+  const compound = changeMeter(changed({ style: "ballad", bass: "connect", swing: 66 }), "6/8");
   assert.ok(validPlan(compound));
   assert.equal(compound.parts[0].style, undefined);
   assert.equal(compound.parts[0].bass, "connect");
   assert.equal(compound.parts[0].swing, undefined);
   compound.parts[0].swing = 55;
   assert.ok(!validPlan(compound));
+});
+
+test("a zortziko weighs 1 + 2 + 2 and only the second of each pair waits", () => {
+  assert.deepEqual(strongCells("5/8"), [0, 1, 3]);
+  assert.deepEqual(["2/4", "3/4", "4/4", "6/8"].map(strongCells), [[0, 2], [0, 2, 4], [0, 2, 4, 6], [0, 3]]);
+  assert.deepEqual(["2/4", "6/8", "5/8"].map(maxSwing), [67, 50, 75]);
+  assert.deepEqual([0, 1, 2, 3, 4].map((step) => swungStep(step, 75, "5/8")), [0, 1, 2.5, 3, 4.5]);
+  assert.deepEqual([1, 2, 3].map((count) => chordCells("5/8", count)), [[0], [0, 3], [0, 1, 3]]);
+  assert.deepEqual(chordCells("4/4", 3), [0, 8 / 3, 16 / 3]);
+  const style = STYLES.find((one) => one.id === "zortziko");
+  const plan = { meter: "5/8", bpm: 150, parts: [arrangePart({ ...band().parts[0], bars: [["C", "G7"]] }, style)] };
+  const part = plan.parts[0];
+  assert.equal(part.swing, 75);
+  assert.ok(validPlan(plan));
+  assert.ok(!validPlan({ ...plan, parts: [{ ...part, swing: 76 }] }));
+  assert.equal(changeMeter(plan, "2/4").parts[0].swing, undefined);
+  // Two seconds. The second chord comes in on the fourth eighth, not in the middle of a pair.
+  const strings = (chords) => renderStems(plan, { ...part, bars: [chords] }, 0)[3];
+  const [pair, one] = [strings(["C", "G7"]), strings(["C"])];
+  const differs = pair.findIndex((value, i) => Math.abs(value - one[i]) > 0.001);
+  assert.equal(pair.length, RATE * 2);
+  assert.ok(differs > 0.98 * RATE && differs < 1.25 * RATE, `${differs / RATE}`);
+  const hits = [0, 1, 2.5, 3, 4.5, 5, 6, 7.5].map((step) => ({ time: step * 0.4, strength: step % 5 ? 0.5 : 1 }));
+  assert.equal(grooveOf(hits, 150, "5/8"), "21111");
+});
+
+test("an anacrusis is part of the plan, within its first bar", () => {
+  const plan = band();
+  for (const pickup of [0, 1, 7]) assert.ok(validPlan({ ...plan, pickup }));
+  for (const pickup of [-1, 8, 1.5, "1", null]) assert.ok(!validPlan({ ...plan, pickup }), `${pickup}`);
+  assert.ok(!samePlan({ ...plan, pickup: 1 }, plan));
+  assert.equal(changeMeter({ ...plan, pickup: 3 }, "2/4").pickup, 3);
+  assert.ok(!("pickup" in changeMeter({ ...plan, pickup: 4 }, "2/4")));
+  assert.ok(!("pickup" in changeMeter(plan, "2/4")));
+});
+
+test("an arrangement of before, with a rhythm that is gone, opens and sounds with the usual kit", () => {
+  const plan = band();
+  const old = { ...plan, parts: [{ ...plan.parts[0], style: "bossa", swing: 60 }] };
+  const part = old.parts[0];
+  assert.ok(validPlan(old));
+  assert.equal(styleOf(part, old.meter), undefined);
+  assert.deepEqual([kitOf(part), voiceOf(part)], ["drums", "guitar"]);
+  assert.deepEqual(renderStems(old, part, 0), renderStems(old, { ...part, style: undefined }, 0));
+  assert.deepEqual(old.parts[0].rows, plan.parts[0].rows);
+});
+
+test("a trikitixa holds its notes, does not strum and is loud enough beside the guitar", () => {
+  const sound = (name) => { const out = new Float32Array(RATE); voice(out, 60, 0, RATE, name, 0.2); return out; };
+  const power = (samples, from, to) => Math.sqrt(samples.slice(from, to).reduce((sum, value) => sum + value ** 2, 0) / (to - from));
+  const [guitar, held] = [sound("guitar"), sound("reed")];
+  assert.ok(power(held, RATE * 0.6, RATE * 0.9) > 0.8 * power(held, RATE * 0.1, RATE * 0.4));
+  assert.ok(power(guitar, RATE * 0.6, RATE * 0.9) < 0.4 * power(guitar, 0, RATE * 0.3));
+  const plan = band(PATTERNS.find((one) => one.id === "arin-arin"));
+  const other = { ...plan, parts: [{ ...plan.parts[0], style: "carol" }] };
+  const [kit, bass, hand] = renderStems(plan, plan.parts[0], 0), stems = renderStems(other, other.parts[0], 0);
+  assert.deepEqual([kit, bass], stems.slice(0, 2)); // both have the pandero
+  assert.notDeepEqual(hand, stems[2]);
 });
 
 test("swing delays only offbeats and generated fills respect the meter, muted voices and the count-in", () => {
@@ -251,12 +319,12 @@ test("the desk and live mixer share channel scope, meter limits and a song-wide 
   const plan = band(), part = plan.parts[0];
   plan.parts.push({ ...copyPart(part), kind: "chorus", on: [false, true, true, false, false], levels: [33, 54, 72, 0, 0] });
   const frozen = structuredClone(plan);
-  const local = mixPlan(plan, 0, { style: "bolero" });
+  const local = mixPlan(plan, 0, { style: "ballad" });
   assert.equal(local.parts[1], plan.parts[1]);
-  assert.equal(local.parts[0].style, "bolero");
+  assert.equal(local.parts[0].style, "ballad");
   assert.equal(mixPlan(plan, 0, { style: "waltz" }), plan);
-  const whole = mixPlan(local, 0, { style: "cumbia" }, true);
-  assert.ok(whole.parts.every((one) => one.style === "cumbia"));
+  const whole = mixPlan(local, 0, { style: "march" }, true);
+  assert.ok(whole.parts.every((one) => one.style === "march"));
   assert.notDeepEqual(whole.parts[0].rows, whole.parts[1].rows);
   assert.deepEqual(whole.parts[1].levels, plan.parts[1].levels);
   const levels = [...part.levels];
@@ -310,7 +378,7 @@ test("personal bases are bounded, clean and portable without the source chart or
   assert.equal(next.id, target.id);
   assert.equal(next.bars, target.bars);
   assert.equal(next.name, target.name);
-  assert.equal(next.style, undefined);
+  assert.equal(next.style, saved.pattern.style); // the kit and the voice go with it
   assert.equal(next.on, saved.pattern.on);
   assert.equal(next.levels, target.levels);
   const kept = applyBase(target, saved, { useLevels: true, keepTracks: true });
@@ -330,7 +398,7 @@ test("the bass respects written inversions and connects a repeated bar to its ac
   assert.equal(bassNote("fifth", bass, hand, 1, 2, root, root), root + 7);
   assert.equal(bassNote("connect", bass, hand, 1, 2, root, root), root);
   const plan = band();
-  const part = arrangePart(plan.parts[0], STYLES.find((style) => style.id === "swing"), { bass: "connect" });
+  const part = arrangePart(plan.parts[0], STYLES.find((style) => style.id === "pop"), { bass: "connect" });
   part.bars = [["C"], ["C/E"], ["C"], ["C/G"], ["C"]];
   const next = { ...copyPart(part), bars: [["C/E"]] };
   plan.parts = [part, next];

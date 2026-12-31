@@ -15,7 +15,7 @@ import { BarEditor, Generator, Mixer, Parts, countOf } from "./song-arranger.js"
 import { lastPractice, rememberPractice, useEdition } from "./song-edition.js";
 import { PracticeSheet } from "./song-practice-sheet.js";
 import { StyleBrowser } from "./song-styles.js";
-import { styleOf } from "../songs-styles.js";
+import { METERS, styleOf } from "../songs-styles.js";
 import { MidiButton } from "./song-midi.js";
 import { MutedMonitor, Output } from "./song-output.js";
 import { useTempoInput } from "./song-rhythm.js";
@@ -96,7 +96,7 @@ function Setup({ plan, part, band, tempo, notation, changeMeterTo, mark, canSpli
       </div>
       <div class="sa-tempo">
         <select aria-label="Compás del arreglo" disabled=${playing || measuring} value=${plan.meter} onChange=${(e) => changeMeterTo(e.target.value)}>
-          ${["4/4", "3/4", "6/8"].map((meter) => html`<option value=${meter}>${meter}</option>`)}
+          ${Object.keys(METERS).map((meter) => html`<option value=${meter}>${meter}</option>`)}
         </select>
         <div class="sa-tempo-value"><output>${plan.bpm} <small>BPM</small></output>
           <input type="range" min=${MIN_BPM} max=${MAX_BPM} aria-label="Tempo en BPM" disabled=${locked} value=${plan.bpm}

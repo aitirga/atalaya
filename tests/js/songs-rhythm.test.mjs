@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { Ear, Follower, scoreOf } from "../../atalaya/web/static/js/songs-ear.js";
 import { Pulse, gridTempo, tapTempo } from "../../atalaya/web/static/js/songs-pulse.js";
-import { PATTERNS, RATE, beats, editHit, exportRhythm, playRhythm, renderBar } from "../../atalaya/web/static/js/songs-rhythm.js";
+import { PATTERNS, RATE, beats, editHit, exportRhythm, playRhythm, renderBar, strikes } from "../../atalaya/web/static/js/songs-rhythm.js";
 
 test("tap tempo ignores bounce, a missed beat and the previous phrase", () => {
   const taps = [];
@@ -53,10 +53,10 @@ test("white noise, silence and percussion alone cannot move the lyrics", () => {
 });
 
 test("each meter exports the same exact, non-clipping PCM bar as the loop, without a count-in", async () => {
-  assert.deepEqual(PATTERNS.slice(0, 4).map(beats), [4, 4, 3, 2]);
+  assert.equal(PATTERNS[0].meter, "4/4"); // what a new song starts with
   assert.equal(new Set(PATTERNS.map((pattern) => pattern.name)).size, PATTERNS.length);
   for (const pattern of PATTERNS) {
-    assert.equal(beats(pattern), { "4/4": 4, "3/4": 3, "6/8": 2 }[pattern.meter]);
+    assert.equal(beats(pattern), { "2/4": 2, "3/4": 3, "4/4": 4, "6/8": 2, "5/8": 5 }[pattern.meter]);
     const bar = renderBar(pattern, 117);
     assert.equal(bar.length, Math.round(RATE * beats(pattern) * 60 / 117));
     assert.ok(bar.some((value) => value > 0.2));
@@ -76,6 +76,25 @@ test("each meter exports the same exact, non-clipping PCM bar as the loop, witho
   }
   assert.throws(() => exportRhythm(PATTERNS[0], 0, 8), RangeError);
   assert.throws(() => exportRhythm(PATTERNS[0], 100, Infinity), RangeError);
+});
+
+test("a drum kit, a pandero and bells sound different, end in silence and never clip", () => {
+  const all = ["drums", "pandero", "bells"].map(strikes);
+  assert.equal(strikes("drums"), strikes());
+  assert.equal(strikes("unknown")[0].length, strikes()[0].length);
+  for (const sounds of all) {
+    assert.equal(sounds.length, 3);
+    for (const sound of sounds) {
+      assert.ok(sound instanceof Float32Array && sound.length < RATE / 2);
+      const peak = sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+      assert.ok(peak > 0.1 && peak < 0.95, `${peak}`);
+      assert.ok(Math.abs(sound.at(-1)) < 0.01);
+    }
+  }
+  const bar = (kit) => renderBar({ meter: "2/4", rows: ["2010", "0101", "1111"], kit }, 110);
+  assert.notDeepEqual(bar("drums"), bar("pandero"));
+  assert.notDeepEqual(bar("pandero"), bar("bells"));
+  assert.deepEqual(bar("drums"), bar(undefined));
 });
 
 test("edits cycle through three intensities and leave the preset alone", () => {
@@ -102,7 +121,7 @@ test("audio clock starts the loop after one count-in, stop releases the context 
     createBufferSource() { return { connect() {}, start(at) { scheduled.push([this.loop, at]); } }; }
   };
   t.after(() => { delete globalThis.AudioContext; });
-  const player = playRhythm({ pattern: PATTERNS[2], bpm: 120, volume: 0.4, countIn: true }, assert.fail);
+  const player = playRhythm({ pattern: PATTERNS.find((one) => one.meter === "3/4"), bpm: 120, volume: 0.4, countIn: true }, assert.fail);
   assert.deepEqual(scheduled, [[false, 1.05], [true, 2.55]]);
   player.close();
   player.close();

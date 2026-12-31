@@ -1,19 +1,24 @@
-// The song follows whoever plays: the device on the piano listens, finds where in the song they are (songs-ear.js)
-// and keeps that in sight, and tells which part is being sung so that it stands out for the others. What is heard is
-// looked at here and forgotten: it is neither kept nor sent.
+// The song follows whoever plays: the device on the piano reads its keys, or listens, finds which part of the song
+// they are in (songs-place.js) and keeps that in sight, and tells it so that it stands out for the others. What is
+// heard is looked at here and forgotten: it is neither kept nor sent.
 
 import { useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
 import { canRecord, openMicrophone } from "./recorder.js";
-import { Pulse, grooveOf } from "./songs-pulse.js";
-import { Ear, Follower, HOP, scoreOf } from "./songs-ear.js";
+import { Pulse, gridTempo, grooveOf } from "./songs-pulse.js";
+import { Ear, HOP, scoreOf } from "./songs-ear.js";
+import { Keys } from "./songs-keys.js";
+import { findPiano, hearPiano, pianoHere, watchPiano } from "./songs-piano.js";
+import { Place } from "./songs-place.js";
+import { readPref, writePref } from "./store.js";
 
 // As it is: what cleans a voice takes the piano for noise.
 const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } };
 const EYE = 0.35; // of the way down the screen, where what is being sung is kept
 const GLIDE = 1.5; // seconds: how softly the song goes there
 const REST = 1200; // ms: after a finger has moved the song, it is followed from where it was left
-const SURE = 0.4;
-const LOST = 4; // seconds without knowing where, before saying so
+const SURE = 0.35;
+const LOST = 6; // seconds without knowing where, before saying so
+const FOLLOW = "songs.follow"; // "off" when whoever plays does not want to be followed by the keys
 
 export const MIC_PROBLEMS = {
   https: "Para escuchar, abre Atalaya por HTTPS.",
@@ -94,60 +99,99 @@ export function useSongMic() {
 }
 
 /** `frame()` is what moves, `sheet()` the song in it and `inset` what bars cover, as in useRoll. `say(section)` is
- * told the part being sung, or null when it is not known. */
-export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
+ * told the part being sung, or null when it is not known. With a piano connected there is nothing to press: its keys
+ * are followed from the first one. Without it, the microphone, when it is asked for. */
+export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {}, paused = false }) {
   const mic = useSongMic();
-  const { state } = mic;
+  const [keyed, setKeyed] = useState(false); // following the keys
   const [lost, setLost] = useState(false);
-  const [line, setLine] = useState(null);
-  const [section, setSection] = useState(null);
+  const [spot, setSpot] = useState({ section: null, line: null, chord: null });
+  const [beat, setBeat] = useState(null); // of the keys
   const score = useMemo(() => (song ? scoreOf(song) : null), [song?.id, song?.rev]);
+  const state = keyed ? "on" : mic.state;
+  const source = keyed ? "midi" : mic.state === "off" ? null : "mic";
   const now = useRef({ told: null });
-  Object.assign(now.current, { frame, sheet, inset, say });
+  Object.assign(now.current, { frame, sheet, inset, say, mic, paused });
   const follower = useRef(null);
+  const strikes = useRef(new Set()); // who else wants to know when a key is struck: the band
 
-  const tell = (next) => {
-    if (next === now.current.told) return;
-    now.current.told = next;
-    setSection(next);
-    now.current.say(next);
+  const show = (next) => setSpot((old) => (["section", "line", "chord"].every((key) => old[key] === next[key]) ? old : next));
+  const tell = (section, line = null, chord = null) => {
+    show({ section, line, chord });
+    if (section === now.current.told) return;
+    now.current.told = section;
+    now.current.say(section);
   };
   const stop = () => {
-    mic.stop();
-    setLine(null);
+    now.current.mic.stop();
+    setKeyed(false);
     tell(null);
   };
+  const start = async () => {
+    writePref(FOLLOW, null);
+    if (await findPiano(true)) return setKeyed(true);
+    return mic.start();
+  };
+
+  useEffect(() => {
+    const come = (here) => {
+      if (here && readPref(FOLLOW) !== "off") { now.current.mic.stop(); setKeyed(true); }
+      if (!here) setKeyed(false);
+    };
+    const leave = watchPiano(come);
+    findPiano().then(() => come(pianoHere()));
+    return leave;
+  }, []);
 
   // One song after another with nothing to touch: each is followed from when it is opened.
   useEffect(() => {
     mic.resetPulse();
-    setLine(null);
+    setBeat(null);
     setLost(false);
+    now.current.told = null;
+    show({ section: null, line: null, chord: null });
     if (state !== "on" || !score) {
-      if (!score && state !== "off") mic.stop();
-      tell(null);
+      if (!score && mic.state !== "off") mic.stop();
       return undefined;
     }
-    const seconds = song.audio?.seconds;
-    const valid = seconds >= 2.5 * score.lines.length && seconds <= 9 * score.lines.length;
-    const following = new Follower(score, valid ? { seconds } : {});
-    follower.current = following;
-    let [doubt, played] = [0, false];
-    now.current.told = null;
-    setSection(null);
-    mic.audio.current = new Ear(mic.rate, (look) => {
-      const at = following.hear(look);
-      if (following.quiet) return;
+    const place = new Place(song, { score });
+    follower.current = place;
+    let [doubt, looks, playing] = [0, 0, false];
+    const hear = (look) => {
+      if (now.current.paused) return place.at; // the keys are writing chords, not playing the song
+      const at = place.hear(look);
+      if (place.quiet) return at;
+      looks++;
       doubt = at.sure < SURE ? doubt + HOP : 0;
-      played ||= !at.waiting && at.sure > 0.5;
+      playing ||= looks > 8 && at.sure > 0.5;
       setLost(doubt > LOST);
-      const part = played && doubt <= LOST ? lineAt(score, score.starts[at.part]).section : null;
-      tell(part);
-      const here = lineAt(score, at.units);
-      setLine(part === here.section && !at.waiting && at.sure >= SURE ? here.line : null);
-    });
-    return () => { mic.audio.current = null; follower.current = null; };
-  }, [state, score]);
+      if (!playing) return at;
+      const [section, line, chord] = place.at.place;
+      tell(at.section, at.lineSure >= SURE ? at.line : null, section === at.section && line === at.line && at.chordSure > 0.5 && !at.waiting ? chord : null);
+      return at;
+    };
+    let end;
+    if (source === "midi") {
+      const keys = new Keys(), hits = [];
+      const leave = hearPiano((data, time) => {
+        const hit = keys.play(data, time);
+        if (!hit) return;
+        for (const one of strikes.current) one(hit);
+        if (hits.length && time - hits.at(-1).time > 2.5) hits.length = 0;
+        hits.push(hit);
+        while (time - hits[0].time > 8) hits.shift();
+        setBeat(hits.length > 5 ? gridTempo(hits) : null);
+      });
+      const timer = setInterval(() => { if (!document.hidden) hear(keys.look(performance.now() / 1000)); }, HOP * 1000);
+      const away = () => { if (document.hidden) keys.clear(); };
+      document.addEventListener("visibilitychange", away);
+      end = () => { leave(); clearInterval(timer); document.removeEventListener("visibilitychange", away); };
+    } else {
+      mic.audio.current = new Ear(mic.rate, hear);
+      end = () => { mic.audio.current = null; };
+    }
+    return () => { end(); follower.current = null; };
+  }, [state, source, score]);
 
   useEffect(() => {
     const el = now.current.frame();
@@ -175,17 +219,17 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
     const taken = () => {
       moved = false;
       place = goal = el.scrollTop;
-      if (place < 5) return follower.current?.stand(0);
+      if (place < 5) return follower.current?.standAt(0);
       const middle = eye();
       const rows = score.lines.map((line) => [line, drawn(line)]).filter(([, row]) => row?.height);
       rows.sort((a, b) => Math.abs(a[1].top - middle) - Math.abs(b[1].top - middle));
-      if (rows.length) follower.current?.stand(rows[0][0].from);
+      if (rows.length) follower.current?.standAt(rows[0][0].from);
     };
     const step = (time) => {
       frameId = requestAnimationFrame(step);
       const passed = Math.min(time - last, 200) / 1000; // after a pause of the browser's, no jump
       last = time;
-      if (touching || time < rest) return;
+      if (touching || time < rest || now.current.paused) return;
       if (moved) return void taken();
       if (time - aimed > 250) {
         aim();
@@ -212,16 +256,20 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
   }, [state, score, now.current.frame()]);
 
   return {
-    can: !!score, state, lost, problem: mic.problem, section, line, bpm: mic.bpm, backing: mic.backing,
-    toggle: () => (state === "off" ? mic.start() : stop()),
+    can: !!score, state, source, lost, problem: keyed ? "" : mic.problem, ...spot, bpm: keyed ? beat : mic.bpm, backing: mic.backing,
+    toggle: () => {
+      if (state === "off") return start();
+      if (keyed) writePref(FOLLOW, "off");
+      return stop();
+    },
     stop: () => { if (state !== "off") stop(); },
+    onStrike: (hear) => { strikes.current.add(hear); return () => strikes.current.delete(hear); },
     /** Whoever plays touched a part: it is that one. */
     stand: (part, row) => {
       const from = score.lines.find((one) => one.section === part && one.line === row)?.from ?? beginning(score, part);
       if (from === null) return;
-      follower.current?.stand(from);
-      setLine(row ?? 0);
-      tell(part);
+      follower.current?.standAt(from);
+      tell(part, row ?? 0);
     },
   };
 }

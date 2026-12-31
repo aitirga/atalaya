@@ -1214,6 +1214,11 @@ async def test_bad_rehearsals_never_partially_replace_a_save(api):
         {"bpm": 201},
         {"meter": "3/4"},
         {"meter": {}},
+        {"meter": "7/8"},
+        {"pickup": 8},
+        {"pickup": -1},
+        {"pickup": True},
+        {"pickup": None},
         {"parts": []},
         {"parts": [part, part]},
         {"parts": [{**part, "id": str(i), "bars": [[]] * 64} for i in range(9)]},
@@ -1255,6 +1260,21 @@ async def test_optional_playing_techniques_survive_saving_and_reopening(api):
     with_six = {**part, "rows": [row[:6] for row in part["rows"]]}
     await api.call("PUT", path, 400, rev=1, arrangement={**plan, "meter": "6/8", "parts": [with_six]})
     assert (await api.call("GET", path))["rev"] == 1
+
+
+async def test_a_zortziko_keeps_its_five_eighths_its_dotted_swing_and_its_anacrusis(api):
+    ident = api.store.add(SHEET)["id"]
+    path = f"/api/songs/{ident}/arrangement"
+    part = {**rehearsal_part(), "style": "zortziko", "swing": 75, "rows": ["20010", "01101", "21121", *["20010"] * 4]}
+    plan = {"bpm": 152, "meter": "5/8", "pickup": 2, "parts": [part]}
+    await api.call("PUT", path, 400, rev=0, arrangement={**plan, "pickup": 5})
+    await api.call("PUT", path, 400, rev=0, arrangement={**plan, "parts": [{**part, "swing": 76}]})
+    saved = await api.call("PUT", path, rev=0, arrangement=plan)
+    assert saved["arrangement"] == Songs(api.folder).rehearsal(ident)["arrangement"] == plan
+    two = {**part, "swing": 50, "rows": ["2010"] * 7}
+    march = {"bpm": 112, "meter": "2/4", "pickup": 0, "parts": [two]}
+    assert (await api.call("PUT", path, rev=1, arrangement=march))["arrangement"] == march
+    await api.call("PUT", path, 400, rev=2, arrangement={**march, "parts": [{**two, "swing": 75}]})
 
 
 def arrangement_request():
