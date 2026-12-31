@@ -606,18 +606,26 @@ def setup(
 
     async def seek_new(request: web.Request) -> web.Response:
         """{words, deep}: the songs outside that it may be, to choose one. {take}: one of them, for the songbook.
-        Only `deep` spends: the model then says which song has those words."""
+        Only `deep` spends: the model then says which song has those words. With `live`, it is to sing it now: it
+        goes in the queue, and not in the book."""
         _same_origin(request)
         body = await _object(request, 2048)
         if (key := body.get("take")) is not None:
             if (found := offers.get(str(key))) is None:
                 raise web.HTTPGone(text="Ha pasado un rato. Vuelve a buscarla.")
+            singing = body.get("live") is True
+            if singing:
+                await _household(request)
             if here := songs.like(found):
+                if singing:
+                    live.bring(here["id"])
                 return reply(request, id=here["id"], here=True)
             full()
             source = {"source": found["source"]} if found.get("source") else {}
-            song = songs.add(found, **source)
+            song = songs.add(found, book=not singing, **source, **({"asked": True} if singing else {}))
             offer([one for one in songs.bare() if one is song])
+            if singing:
+                live.bring(song["id"])
             return reply(request, id=song["id"])
         asked = words(body.get("words"), 80)
         if len(plain(asked)) < 3:

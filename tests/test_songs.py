@@ -1380,6 +1380,17 @@ async def test_a_song_found_outside_is_chosen_and_added_once(api, monkeypatch):
     api.assistant.budget.take.assert_called_once()
     twice = await api.call("POST", "/api/songs/seek", take=again["key"])
     assert twice["here"] is True and len(twice["songs"]) == before + 1
+    # While singing it goes in the queue, and not in the book.
+    await api.call("POST", "/api/songs/live", on=True, chords=True)
+    other = {
+        **song,
+        "title": "Koloreak",
+        "sections": songs.finder.stanzas([["Gorria beltza eta berdea dira", "zuria horia eta urdina ere bai"]]),
+    }
+    offered.return_value = [songs.clean_song(other)]
+    [one] = (await api.call("POST", "/api/songs/seek", words="koloreak"))["found"]
+    sung = await api.call("POST", "/api/songs/seek", take=one["key"], live=True)
+    assert sung["id"] in api.live.state["queue"] and sung["id"] not in sung["book"]["songs"]
     await api.call("POST", "/api/songs/seek", 400, words="a")
     await api.call("POST", "/api/songs/seek", 410, take="nothing")
     offered.side_effect = songs.finder.SilentError

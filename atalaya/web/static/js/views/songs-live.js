@@ -18,6 +18,7 @@ import { FollowButton, heard, useFollowProblems } from "./song-follow.js";
 import { Tone } from "./song-tone.js";
 import { Sure } from "./songs-cards.js";
 import { News, Panel, Peek } from "./songs-panel.js";
+import { SeekSheet } from "./songs-seek.js";
 import { songsApi } from "./songs.js";
 
 /** "3 móviles te siguen", or just "siguen" to who only looks. */
@@ -264,6 +265,7 @@ export function LiveTab({ data, load, home, edited, editor }) {
   const [choosing, setChoosing] = useState(false);
   const [code, setCode] = useState(false);
   const [peek, setPeek] = useState(null);
+  const [seeking, setSeeking] = useState(null); // what is looked for outside, to sing it
   const [open, setOpen] = useState(false); // the list beside the song, once somebody has shown it or put it away
   const left = useRef(null); // where the song was when it was opened in the editor: { song, top }
   const room = useMedia(ROOM);
@@ -281,17 +283,6 @@ export function LiveTab({ data, load, home, edited, editor }) {
   const others = ready.filter((song) => !songs.includes(song) && !data.repeated[song.id]).sort((a, b) => a.title.localeCompare(b.title, "es"));
   const song = ready.find((one) => one.id === live.song);
   const pick = (id) => { setChoosing(false); if (id !== live.song) send({ song: id }); };
-  const seek = data.ai && (async (words) => {
-    try {
-      const { found } = await songsApi("/live/seek", "POST", { words });
-      await load();
-      toast(`Añadida: ${found.title}`);
-      return true;
-    } catch (problem) {
-      toast(problem.message);
-      return false;
-    }
-  });
   const tv = now.tv; // null without a PC on the TV
   const stop = async () => {
     if (tv === "on") await send({ on: false }, "/live/tv");
@@ -299,7 +290,7 @@ export function LiveTab({ data, load, home, edited, editor }) {
     toast("Se acabó el directo. El QR sigue abierto.");
   };
   const looked = peek && ready.find((one) => one.id === peek);
-  const shown = { song, number: songs.indexOf(song) + 1, songs, others, live, notation: data.book.notation, home, send, pick, seek,
+  const shown = { song, number: songs.indexOf(song) + 1, songs, others, live, notation: data.book.notation, home, send, pick, seek: setSeeking,
     leave: (top) => { left.current = { song: live.song, top }; },
     returned: (id) => {
       const top = left.current?.song === id ? left.current.top : null;
@@ -307,6 +298,7 @@ export function LiveTab({ data, load, home, edited, editor }) {
       return top;
     } };
   const extras = html`
+    ${seeking !== null && live.mine && html`<${SeekSheet} live songs=${[]} ai=${data.ai} asked=${seeking} home=${home} seek=${(body) => songsApi("/seek", "POST", body)} onAdded=${load} onClose=${() => setSeeking(null)} />`}
     ${live.mine && html`<${News} home=${home} songs=${ready} live=${live} send=${send} onPeek=${(one) => setPeek(one.id)} />`}
     ${looked && live.mine && html`<${Peek} song=${looked} live=${live} notation=${data.book.notation} home=${home} send=${send} onClose=${() => setPeek(null)} />`}
     ${code && data.share && html`<${Sheet} title="Escanea para seguir las canciones" onClose=${() => setCode(false)}><div class="sl-code"><img class="sg-qr" src=${data.share.qr} alt="QR del cancionero" /></div><//>`}`;

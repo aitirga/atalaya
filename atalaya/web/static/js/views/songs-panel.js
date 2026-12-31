@@ -145,12 +145,6 @@ export function News({ songs, live, home, send, onPeek }) {
 export function Panel({ songs, others, live, send, pick, seek, onPeek }) {
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
-  const [seeking, setSeeking] = useState("");
-  const outside = async () => {
-    setSeeking(search.trim());
-    if (await seek(search.trim())) setSearch("");
-    setSeeking("");
-  };
   const wished = wishes(songs, live);
   const queue = live.queue.map((id) => songs.find((song) => song.id === id)).filter(Boolean);
   const row = (song, line = "", number = 0) => {
@@ -169,7 +163,7 @@ export function Panel({ songs, others, live, send, pick, seek, onPeek }) {
   const shown = find(songs, search, true);
   const rest = search ? find(others, search) : all ? others.map((song) => ({ song })) : [];
   return html`<div class="sq-panel">
-    ${(seek || songs.length + others.length > 9) && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => { const [first] = [...shown, ...rest]; if (first) pick(first.song.id); }} />`}
+    <${Search} value=${search} onChange=${setSearch} onEnter=${() => { const [first] = [...shown, ...rest]; if (first) pick(first.song.id); }} />
     ${!search && html`
       <section class="sq-wishes"><h3>Las que piden${wished.length > 0 && html`<span class="sq-count">${wished.length}</span>`}</h3>
         ${wished.length > 0
@@ -186,6 +180,6 @@ export function Panel({ songs, others, live, send, pick, seek, onPeek }) {
     ${others.length > 0 && !search && html`<button type="button" class="btn sc-choose" aria-expanded=${String(all)} onClick=${() => setAll(!all)}><${Icon} name=${all ? "x" : "plus"} />${all ? "Ocultar las demás" : `Ver todas: ${others.length} más`}</button>`}
     ${rest.length > 0 && html`<section><h3>Fuera del cancionero</h3><ul>${rest.map(({ song, line }) => row(song, line))}</ul></section>`}
     ${search && !shown.length && !rest.length && html`<p class="sg-note">No hay ninguna con esas palabras.</p>`}
-    ${seek && (seeking || search.trim().length > 2) && html`<button type="button" class="btn sc-choose" disabled=${!!seeking} onClick=${outside}><${Icon} name="search" />${seeking ? `Buscando «${seeking}»…` : `Buscar «${search.trim()}» en internet`}</button>`}
+    ${search.trim().length > 2 && html`<button type="button" class="btn sc-choose" onClick=${() => { seek(search.trim()); setSearch(""); }}><${Icon} name="search" />Buscar «${search.trim()}» fuera</button>`}
   </div>`;
 }
