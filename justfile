@@ -22,10 +22,15 @@ dev:
 demo:
     cd atalaya && ATALAYA_DEMO=1 uv run python -m atalaya_server
 
-# Serve the piano exercise with an in-memory songbook on localhost, without house data or AI
+# Reopen the local piano exercise and its last saved arrangement, without house data or AI
 [group('Development')]
 ensayo-preview port="18218":
     PYTHONPATH=atalaya uv run python tools/ensayo_preview.py {{quote(port)}}
+
+# Try a fresh exercise on another port without reading or changing the saved arrangement
+[group('Development')]
+ensayo-temporal port="18220":
+    PYTHONPATH=atalaya uv run python tools/ensayo_preview.py {{quote(port)}} --temporary
 
 # Render the launcher and Home Assistant icons from the vector mark (requires librsvg)
 [group('Development')]

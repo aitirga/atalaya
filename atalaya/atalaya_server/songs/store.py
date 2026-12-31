@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from . import batches
 from .covers import NAMES as COVERS
@@ -160,7 +160,7 @@ class Songs:
         return True
 
     @classmethod
-    def demo(cls) -> Songs:
+    def demo(cls) -> Self:
         store = cls(None)
         for song in reversed(demo_songs()):
             store.add(song)

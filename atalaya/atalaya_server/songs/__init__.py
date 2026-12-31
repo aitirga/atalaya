@@ -154,12 +154,15 @@ def setup(
     zone: Any,
     static_dir: Path,
     *,
-    demo: bool = False,
+    demo: bool | Songs = False,
     outside: bool = False,
 ) -> Songs:
     """`zone` gives the house's time zone. In the demo the songs are invented and the photos go to a passing folder.
     With `outside`, the chords and the recordings of the songs are looked for by themselves."""
-    songs = Songs.demo() if demo else Songs(folder)
+    if isinstance(demo, Songs):
+        songs, demo = demo, True  # A local workshop still follows all the demo restrictions.
+    else:
+        songs = Songs.demo() if demo else Songs(folder)
     if access := app.get(ACCESS):
         songs.clock = access.clock
     scratch = tempfile.TemporaryDirectory(prefix="atalaya-songs-") if demo else None
