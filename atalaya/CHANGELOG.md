@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.206
+
+- El Cancionero guarda el último ensayo de cada canción, recupera los cambios sin conexión y permite practicar por compases con tempo progresivo, acompañamiento y piano MIDI.
+
 ## 0.10.205
 
 - Abrir la biblioteca privada en /assets/, buscar por proyecto o grupo, copiar enlaces, descargar, editar y borrar publicaciones.
