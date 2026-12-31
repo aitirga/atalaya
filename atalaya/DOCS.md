@@ -1361,8 +1361,9 @@ print or to follow on a phone.
 - **Buscar acordes** previews the matches over your words. It also shows title matches from EuskalTab, Acords
   Català, LaCuerda and AcordesWeb separately, ranked by artist. The catalogues get title queries only.
   Missing results are checked daily, successful searches weekly, incomplete ones after an hour.
-  The optional paid web search only returns links. Use **Citar fuente** to attach a reference to a pasted
-  sheet, check the alignment and key, then accept or undo. **Con fuente** filters credited arrangements.
+  The optional paid web search only returns links. Open a source, copy its words with their chords and
+  come back: **Pegar lo copiado** puts them over your words with the source credited. Check the alignment and key,
+  then accept or undo. **Con fuente** filters credited arrangements.
 - **Proposals**: the chords somebody has put are compared with those versions, in the song's own key, and what is
   different is offered one line at a time, as it is and as it would be: a chord that is missing, another chord, or the
   verses with none. Nothing changes until it is said yes to, and what gets a no is not offered again. A chord that can be
@@ -1376,7 +1377,7 @@ print or to follow on a phone.
   takes them out, and filters (in it, out of it, repeated, to check, without
   chords). The search looks in the title, the author and the words, without
   accents and with a letter wrong, and shows the line it found. **Elegir
-  canciones**, in Cancioneros, has them all to tap. Holding a song, there or in the list, takes it out of the
+  canciones**, in Cancioneros, has them all to tap. **Repetidas** shows each song that is here twice beside its fullest copy, says which verses only the other has, and keeps the one chosen; the other goes to «Eliminadas hace poco». Holding a song, there or in the list, takes it out of the
   book, opens it or deletes it. Each card has a drawing of its own; the photographed sheet is in the song. A song opened from a list has the ones before and
   after it a tap away («3 de 29»), and coming back finds the list as it was left.
 - **Nothing is lost**: a song deleted can be brought back for 30 days, from the notice or from

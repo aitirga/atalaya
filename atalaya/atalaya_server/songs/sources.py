@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .music import clean_song, from_text, plain, read_chord, shift_chord, sounds, words
-from .tune import key_of, lay, letters_for, names_of
+from .tune import key_of, lay, names_of
 
 log = logging.getLogger(__name__)
 
@@ -325,12 +325,9 @@ def _found(
     song = clean_song({"title": title, "author": artist, "sections": sections})
     if not sounds(song):
         return None
-    letters = letters_for(key_of(names_of(song)), capo)
     for part in song["sections"]:
         for line in part["lines"]:
-            line["chords"] = [
-                {"at": one["at"], "name": shift_chord(one["name"], capo, letters)} for one in line["chords"]
-            ]
+            line["chords"] = [{"at": one["at"], "name": shift_chord(one["name"], capo)} for one in line["chords"]]
     guessed = key_of(names_of(song))
     song["key"] = guessed if not key or guessed.rstrip("m") != key.rstrip("m") else key
     return {"source": source, "url": url, "title": song["title"], "artist": song["author"], "song": song}

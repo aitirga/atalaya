@@ -367,7 +367,7 @@ export function Writer({ lines, at, top = null, whole, notation, hint, piano, sa
         // Not when only the window loses it, nor when this one is being taken away.
         if (document.activeElement !== page.current && !box.current?.contains(event.relatedTarget)) live.current.onDone();
       }}></div>
-    <div class="se-over" aria-hidden="true">${lines.flatMap((line, l) => line.chords.map((chord, i) => html`<b class=${`sb-chord se-chip${piano && l === row && chord.at === under ? " on" : ""}`} key=${`${l}.${i}`} data-line=${l} data-at=${chord.at} onClick=${() => onChord(l, chord.at)}>${chordLabel(chord, { notation, mine: true })}</b>`))}
+    <div class="se-over" aria-hidden="true">${lines.flatMap((line, l) => line.chords.map((chord, i) => html`<b class=${`sb-chord se-chip${piano && l === row && chord.at === under ? " on" : ""}`} key=${`${l}.${i}`} data-line=${l} data-at=${chord.at} onClick=${whole ? null : () => onChord(l, chord.at)}>${chordLabel(chord, { notation, mine: true })}</b>`))}
       ${piano && html`<i key="next" data-line=${row} data-at=${under}></i>`}</div>
     <div class="se-write-bar" ref=${bar}>
       <button type="button" class="primary" onClick=${onDone}>Listo</button>

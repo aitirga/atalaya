@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { chordLabel, layLine, lettersFor, nameOf, sungAgain, unfolded } from "./model.js";
+import { chordLabel, layLine, nameOf, sungAgain, unfolded } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -35,8 +35,8 @@ function overhang({ parts }, line, how) {
 }
 
 /** `Chord` draws a chord ({ chord, index, label }); the editor gives its own, which can be dragged. */
-export function Line({ line, notation, steps = 0, letters = null, mine = false, chords = true, Chord = null, again = "", currentChord = null, ...rest }) {
-  const how = { notation, steps, letters, mine };
+export function Line({ line, notation, steps = 0, mine = false, chords = true, Chord = null, again = "", currentChord = null, ...rest }) {
+  const how = { notation, steps, mine };
   const units = layLine(line, { ...how, chords, measure });
   const part = (piece, i) => html`<span class="sb-part" key=${i} style=${piece.push ? `padding-left:${piece.push.toFixed(3)}em` : null} data-dash=${piece.dash ? piece.push.toFixed(2) : null}>
     ${piece.chord !== null &&
@@ -59,7 +59,6 @@ export function Line({ line, notation, steps = 0, letters = null, mine = false, 
  * again is written out each time, to be read straight down; the words alone only name it. */
 export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine = false, now = null, currentLine = null, currentChord = null, onSection = null }) {
   const song = chords ? unfolded(kept) : kept;
-  const letters = steps ? lettersFor(song, steps) : null;
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
   const place = (i) => ({
     "data-section": i,
@@ -80,7 +79,7 @@ export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine
         ${lines.map((line, j) => {
           const [sung, again] = sungAgain(line);
           const current = i === now && j === currentLine;
-          return html`<${Line} key=${j} data-row=${j} aria-current=${current ? "step" : null} currentChord=${current ? currentChord : null} line=${sung} again=${again} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`;
+          return html`<${Line} key=${j} data-row=${j} aria-current=${current ? "step" : null} currentChord=${current ? currentChord : null} line=${sung} again=${again} notation=${notation} steps=${steps} mine=${mine} chords=${chords} />`;
         })}
       </section>`;
     })}

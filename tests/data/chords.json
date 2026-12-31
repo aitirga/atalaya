@@ -14,7 +14,7 @@
     ["Mib", "Eb"],
     ["Fa#m", "F#m"],
     ["Do♯m", "C#m"],
-    ["Re sostenido", "D#"],
+    ["Re sostenido", "Eb"],
     ["Re7/Fa#", "D7/F#"],
     ["Dom7", "Cm7"],
     ["DoM7", "Cmaj7"],
@@ -105,7 +105,7 @@
     ["C/Daug", "C/Daug"],
     ["C/D7", "C/D7"],
     ["C/D aug", "C/Daug"],
-    ["Do#m7(b5,b9)/Sol#", "C#m7(b5,b9)/G#"],
+    ["Do#m7(b5,b9)/Sol#", "C#m7(b5,b9)/Ab"],
     ["Fa7sus4/Do", "F7sus4/C"],
     ["C7b9/E", "C7b9/E"]
   ],

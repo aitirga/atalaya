@@ -18,7 +18,7 @@ from typing import Any, Self
 from . import batches
 from .covers import NAMES as COVERS
 from .demo import demo_songs
-from .music import NOTATIONS, as_sung, by_title, clean_song, plain, sounds, transpose, words
+from .music import NOTATIONS, as_sung, by_title, clean_song, plain, respell, shift_chord, sounds, transpose, words
 from .pdf import LAYOUTS, STYLES
 from .sources import source_of
 
@@ -129,6 +129,11 @@ class Songs:
                 song["trans"] = transpose(song["trans"])
             if song.pop("pending", False):  # the server stopped while it was being read
                 song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
+        for song in (*self.songs, *(one["song"] for one in self.trash), *(one["song"] for one in self.before.values())):
+            respell(song)
+        for one in self.arrangements.values():
+            for part in (one.get("arrangement") or {}).get("parts", ()):
+                part["bars"] = [[shift_chord(chord, 0) for chord in bar] for bar in part["bars"]]
         self._runs: dict[str, tuple[int, set[str]]] = {}  # song -> its letters as they were at a revision
         self._twins: tuple[Any, list[list[dict[str, Any]]]] = (None, [])
         removed = 0

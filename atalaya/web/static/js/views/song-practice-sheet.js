@@ -5,6 +5,7 @@ import { shiftChord } from "../../songbook/model.js";
 import { SongSheet } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { readPref, writePref } from "../store.js";
+import { useSwipeAcross } from "../swipe-across.js";
 import { StandPaper, StandSize, useSize } from "./song-stand.js";
 
 // Keep the band and the editor mounted while the paper takes the whole screen.
@@ -73,7 +74,7 @@ function useHints(on) {
 export function PracticeSheet({ song, notation, workspace, desk, view, link, bar, band, seek }) {
   const { size, follow, wide, setWide } = view;
   const localBox = useRef(null);
-  const { live, ear, editing, details } = workspace;
+  const { live, ear, editing, details, words } = workspace;
   const box = workspace.box ?? localBox;
   const read = wide || !!live;
   // The keys are heard over the band, and the microphone hears the band itself. Until it is known where they play,
@@ -164,12 +165,15 @@ export function PracticeSheet({ song, notation, workspace, desk, view, link, bar
     watch.observe(pane);
     return () => watch.disconnect();
   }, [place, way, what, editing, details]);
-  const hint = details ? "Toca una línea para escribir. Una línea vacía separa dos estrofas." :
+  const hint = words ? "Toca una línea para escribir. Una línea vacía separa dos estrofas." :
+    details ? "Toca la letra donde va el acorde · Arrastra uno para moverlo" :
     !link ? "Esta parte del arreglo no tiene sección en la hoja." :
     !link.exact && !link.split ? "El arreglo tiene compases propios. La posición en la hoja es aproximada." :
     "Toca para situarte · Mantén pulsado para acorde o letra";
+  const score = useRef(null);
+  useSwipeAcross(score, !live && !wide && !band.playing ? workspace.walk : null); // not while it sounds: going on would stop it
   const refused = ["error", "refused"].includes(workspace.status);
-  return html`<section class="sa-score" aria-label=${live ? "Hoja en directo" : "Hoja de ensayo"} data-moving=${moving ? "" : null}>
+  return html`<section class="sa-score" ref=${score} aria-label=${live ? "Hoja en directo" : "Hoja de ensayo"} data-moving=${moving ? "" : null}>
     ${workspace.above}
     <${StandPaper} size=${details ? size ?? fitted : size} box=${box} what=${what} edited=${read ? null : song} hold=${!read && editing}>${paper}<//>
     ${!read && (fresh || details || refused) && html`<div class="sa-cue sg-note">

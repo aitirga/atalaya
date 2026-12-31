@@ -985,6 +985,7 @@ async def test_editing_the_song_where_it_is_read(house, engine, width, height):
     async with words_of(house, engine, width, height, CHORUSES) as stand:
         page, hand = stand.page, stand.hand
         await page.get_by_role("button", name="Editar canción").click()
+        await page.get_by_role("radio", name="Letra", exact=True).click()
         await page.get_by_label("Título", exact=True).fill("Beste izena")
         field = page.get_by_role("textbox", name="Letra de la parte")
         chorus, last = ["Gora gora beti", "Hator"], ["GORA GORA BETI", "Hator"]
@@ -1023,6 +1024,42 @@ async def test_editing_the_song_where_it_is_read(house, engine, width, height):
 
 
 @pytest.mark.parametrize(("engine", "width", "height"), SCREENS)
+async def test_editing_is_one_thing_at_a_time_and_goes_on_in_the_next_song(house, engine, width, height):
+    async with words_of(house, engine, width, height, CHORUSES) as stand:
+        page, hand = stand.page, stand.hand
+        tray = page.get_by_role("toolbar", name="Acorde", exact=True)
+        ink = page.locator(".se-ink")
+        mode = page.locator(".se-mode")
+        await page.get_by_role("button", name="Editar canción").click()
+        # A tap says where a chord goes and never writes; there again, or beside the words, it lets go.
+        for again in ((3, 0, 4), None):
+            await hand.tap(*await stand.place(3, 0, 4))
+            await expect(tray).to_be_visible()
+            await expect(ink).to_have_count(0)
+            if again:
+                await hand.tap(*await stand.place(*again))
+            else:
+                await page.keyboard.press("Escape")
+            await expect(tray).to_have_count(0)
+            await expect(mode).to_be_visible()
+        # Only «Letra» writes, there where it was chosen.
+        await hand.tap(*await stand.place(3, 0, 4))
+        await mode.get_by_role("radio", name="Letra").click()
+        await expect(ink).to_be_focused()
+        await expect(tray).to_have_count(0)
+        await mode.get_by_role("radio", name="Acordes").click()
+        await expect(ink).to_have_count(0)
+        # The next song is edited too.
+        first = page.url
+        beside = mode.get_by_role("button", name="Siguiente").or_(mode.get_by_role("button", name="Anterior"))
+        await beside.and_(page.locator(":enabled")).first.click()
+        await page.wait_for_function("first => location.href !== first", arg=first)
+        await expect(mode.get_by_role("radio", name="Acordes")).to_be_checked()
+        await page.keyboard.press("Escape")
+        await expect(mode).to_have_count(0)
+
+
+@pytest.mark.parametrize(("engine", "width", "height"), SCREENS)
 async def test_a_chord_played_on_the_piano_goes_where_the_caret_is(house, engine, width, height):
     async with words_of(house, engine, width, height, CHORUSES, KEYBOARD) as stand:
         page, hand = stand.page, stand.hand
@@ -1031,6 +1068,18 @@ async def test_a_chord_played_on_the_piano_goes_where_the_caret_is(house, engine
         if await connect.count():
             await connect.click()
         await expect(page.locator(".se-piano")).to_have_text("Toca un sitio y toca el acorde en el piano")
+        # With nothing being written, over the letter that is tapped.
+        await hand.tap(*await stand.place(3, 0, 4))
+        await page.evaluate("roland.chord(56, 60, 63)")
+        await stand.saved(chords=[["C@0", ""], ["G@0", ""], ["C@0", ""], ["F@0 Ab@4"], ["C@0", ""]])
+        await (
+            page.get_by_role("toolbar", name="Acorde", exact=True)
+            .get_by_role("button", name="Deshacer lo último")
+            .click()
+        )
+        await stand.saved(chords=[["C@0", ""], ["G@0", ""], ["C@0", ""], ["F@0"], ["C@0", ""]])
+        await page.get_by_role("radio", name="Letra", exact=True).click()
+        await expect(page.get_by_label("Título", exact=True)).to_be_visible()
         field = page.get_by_role("textbox", name="Letra de la parte")
         await hand.tap(*await stand.place(1, 0, 4))
         await expect(field).to_be_focused()
@@ -1050,7 +1099,8 @@ async def test_a_chord_played_on_the_piano_goes_where_the_caret_is(house, engine
         await stand.saved(chords=[["C@0", "G7@0"], ["G@0 Am@5", ""], ["C@0", "G7@0"], ["F@0"], ["C@0", "G7@0"]])
         await page.get_by_role("radio", name="Solo aquí").click()
         await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["F@0"], ["C@0", "G7@0"]])
-        # A chord chosen with a tap becomes the one played, named as in its key.
+        # A chord chosen with a tap becomes the one played.
+        await page.get_by_role("radio", name="Acordes", exact=True).click()
         await page.locator('.se-sheet .sb-line[data-s="3"] .se-chip').click()
         tray = page.get_by_role("toolbar", name="Acorde", exact=True)
         await expect(tray).to_be_visible()
@@ -1950,6 +2000,7 @@ async def test_switch_from_rehearsal_to_words_and_rotate_without_clipping(house,
             await page.goto(house.url + "/ensayo")
             await page.locator(".sa-desk").wait_for()
             await page.get_by_role("button", name="Editar canción", exact=True).click()
+            await page.get_by_role("radio", name="Letra", exact=True).click()
             await page.get_by_role("button", name="Duplicar sección", exact=True).click()
             line = "Una línea de prueba que ocupa varias líneas en una pantalla estrecha."
             await page.locator(".se-edit .sb-line").first.click()
@@ -2095,14 +2146,14 @@ async def test_mobile_chord_display_and_comparison(house, engine, width):
             await field.press("Enter")
             await expect(page.locator(".sa-voicing b")).to_have_count(4)
             await expect(page.locator(".sa-chord-line strong")).to_have_text("F#m7/C#")
-            await expect(page.locator(".sa-chord-line b")).to_have_text("G#m7/B")
+            await expect(page.locator(".sa-chord-line b")).to_have_text("Abm7/B")
             await button("Patrón de guitarra").click()
             await page.locator(".sa-steps .sr-grid button").first.click()
             await page.get_by_label("Entrada de un compás").uncheck()
             await expect(button("Tocar")).to_be_in_viewport()
             await button("Tocar").click()
-            await expect(page.locator(".sa-voicing [data-current=true]")).to_have_text("G#m7/B")
-            await expect(page.locator(".sa-chord-line strong")).to_have_text("G#m7/B")
+            await expect(page.locator(".sa-voicing [data-current=true]")).to_have_text("Abm7/B")
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("Abm7/B")
             await button("Parar").click()
             await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
             before_preview = house.store.rehearsal(house.song["id"])

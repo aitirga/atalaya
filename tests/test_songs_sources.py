@@ -89,7 +89,7 @@ def test_a_chord_that_can_be_played_for_theirs_is_left_alone(mine):
 def test_a_chord_put_on_purpose_is_told_apart():
     ours = song(SHEET.replace("no [G]", "no [Db7alt]"))
     (tip,) = beside.compare(ours, over(ours, SHEET)["sections"])["tips"]
-    assert tip["yours"] and tip["lines"][0]["edits"][0]["old"] == "Db7alt"
+    assert tip["yours"] and tip["lines"][0]["edits"][0]["old"] == "C#7alt"
 
 
 def test_another_way_to_play_it_says_nothing():

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 from atalaya_server.songs import audio, beside, finder, sources
-from atalaya_server.songs.music import MAX_LINES, from_text, shift_chord
-from atalaya_server.songs.tune import key_of, lay, letters_for, names_of
+from atalaya_server.songs.music import MAX_LINES, from_text, read_chord, shift_chord
+from atalaya_server.songs.tune import key_of, lay, names_of
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web" / "static"
 WORDS = """Sarrera
@@ -48,24 +48,17 @@ def test_the_same_chords_have_nothing_to_say_to_each_other():
     assert told["same"] == 1.0 and told["seen"] and not told["tips"]
 
 
-def test_a_chord_keeps_the_name_it_has_in_its_key():
-    letters = letters_for("D", 2)
-    assert [shift_chord(name, 2, letters) for name in ("D", "F#m", "G", "A7", "D/F#")] == [
-        "E",
-        "G#m",
-        "A",
-        "B7",
-        "E/G#",
-    ]
-    letters = letters_for("C", 5)
-    assert [shift_chord(name, 5, letters) for name in ("C", "F", "G7", "Dm", "C/E")] == ["F", "Bb", "C7", "Gm", "F/A"]
+def test_the_notes_are_called_as_a_pianist_calls_them():
+    written = ("Do#", "MIB", "Fa#m", "Sol#m7/Re#", "LAB", "Sib", "Db", "E/G#", "Cb9")
+    assert [read_chord(name) for name in written] == ["C#", "Eb", "F#m", "Abm7/Eb", "Ab", "Bb", "C#", "E/Ab", "C(b9)"]
+    assert [shift_chord(name, 2) for name in ("D", "F#m", "G", "A7", "D/F#")] == ["E", "Abm", "A", "B7", "E/Ab"]
     found = sources.pasted("Cejilla 2\n\n[D]Sagarra lo[F#m]rean dago\n[G]etxe au[A7]rrean [D]dago")
-    assert names_of(found["song"]) == ["E", "G#m", "A", "B7", "E"]
+    assert names_of(found["song"]) == ["E", "Abm", "A", "B7", "E"]
 
 
 def test_the_screens_and_the_server_move_chords_alike():
     names = ["C", "C#m7", "Db", "Ebmaj7", "F#m7b5", "Gb", "G#dim", "Ab/C", "D/F#", "Bb7/D", "A7/C#", "Em/B", "F#/A#"]
-    cases = [[name, steps, letters] for name in names for steps in range(-6, 7) for letters in (None, *range(-3, 7))]
+    cases = [[name, steps] for name in names for steps in range(-6, 7)]
     script = (
         f"const {{ shiftChord }} = await import('{(WEB / 'songbook' / 'model.js').as_uri()}');"
         "let text = ''; for await (const piece of process.stdin) text += piece;"

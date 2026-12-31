@@ -24,6 +24,7 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
   const [links, setLinks] = useState([]);
   const [complete, setComplete] = useState(true);
   const [url, setUrl] = useState("");
+  const [visited, setVisited] = useState(null); // the source that was opened to copy from it
   const [busy, setBusy] = useState(""); // "search" | "web" | "paste"
   const [found, setFound] = useState(null);
   const [problem, setProblem] = useState("");
@@ -52,6 +53,19 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
   const open = (one) => {
     setSteps(0);
     setSeen(one);
+  };
+  // The page of a source is opened to copy from it: coming back, what was copied is one tap away.
+  const visit = (item) => {
+    setPasting(pasting ?? "");
+    setUrl(item.url);
+    setVisited(item);
+  };
+  const paste = async () => {
+    let text = "";
+    try { text = await navigator.clipboard.readText(); } catch { /* said below: it can still be pasted by hand */ }
+    if (!text.trim()) return setProblem("No hay texto copiado, o el navegador no deja leerlo. Pégalo en el recuadro.");
+    setPasting(text);
+    return look("paste", { text, url: url.trim() });
   };
   const search = (web = false, refresh = false) => look(web ? "web" : "search", { refresh, ...(asked.trim() && asked.trim() !== song.title && { words: asked.trim() }), ...(web && { web }) });
   useEffect(() => {
@@ -93,19 +107,19 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
     </button></li>`)}</ul>`}
     ${!busy && links.length > 0 && html`<section class="sf-references">
       <h3>Fuentes para revisar</h3>
-      <p class="sg-note">Coinciden por título. Abre la fuente para comprobar la versión.</p>
+      <p class="sg-note">Coinciden por título. Abre una, copia la letra con sus acordes y vuelve aquí para pegarla.</p>
       <ul class="sf-list">${links.map((item) => html`<li key=${item.url}>
-        <a class="card sf-one" href=${item.url} target="_blank" rel="noopener noreferrer">
+        <a class="card sf-one" href=${item.url} target="_blank" rel="noopener noreferrer" aria-current=${visited?.url === item.url ? "true" : null} onClick=${() => visit(item)}>
           <span class="grow"><b>${item.title}</b><small>${[item.name, item.artist || item.via].filter(Boolean).join(" · ")}</small></span>
           <${Icon} name="globe" />
         </a>
-        <button class="btn small" type="button" onClick=${() => { setPasting(pasting ?? ""); setUrl(item.url); requestAnimationFrame(() => document.querySelector(".sf-paste textarea")?.focus()); }}>Citar fuente</button>
       </li>`)}</ul>
     </section>`}
     ${pasting === null
       ? html`<div class="sf-more"><button type="button" class="btn small" onClick=${() => setPasting("")}><${Icon} name="copy" />Pegar mi hoja</button>
           ${ai && html`<button type="button" class="btn small" disabled=${!!busy} title="La búsqueda web solo aporta enlaces. Cuesta unos céntimos." onClick=${() => search(true)}><${Icon} name="globe" />Buscar en toda la web</button>`}</div>`
       : html`<form class="sf-paste" onSubmit=${(event) => { event.preventDefault(); if (pasting.trim()) look("paste", { text: pasting, url: url.trim() }); }}>
+          ${navigator.clipboard?.readText && html`<button type="button" class="sg-primary" disabled=${!!busy} onClick=${paste}><${Icon} name="copy" />${visited ? `Pegar lo copiado de ${visited.name}` : "Pegar lo copiado"}</button>`}
           <label>Enlace de la fuente (opcional)<input type="url" maxlength="300" placeholder="https://…" value=${url} onInput=${(event) => setUrl(event.target.value)} /></label>
           <label>Tu letra con los acordes encima o entre corchetes<textarea rows="6" spellcheck="false" value=${pasting} onInput=${(event) => setPasting(event.target.value)}></textarea></label>
           <span class="sg-row"><button class="btn small primary" disabled=${!!busy || !pasting.trim()}>Vista previa</button><button type="button" class="btn small" onClick=${() => { setPasting(null); setUrl(""); setProblem(""); }}>Cancelar</button></span>

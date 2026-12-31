@@ -159,7 +159,7 @@ function History({ editor, step }) {
 
 const SILENT = { frame: () => null, sheet: () => null };
 
-function Desk({ id, song, notation, editor, rhythm, band, practice, workspace, lead, save, pending, step, finish, walk }) {
+function Desk({ id, song, notation, editor, rhythm, band, practice, workspace, lead, save, pending, step, finish }) {
   const { plan, selected, change } = editor;
   const backing = useLiveBacking(id);
   const at = band.cursor;
@@ -366,7 +366,7 @@ function Desk({ id, song, notation, editor, rhythm, band, practice, workspace, l
       warning=${`Activa alguna pista con volumen y comprueba los acordes de ${loop?.partial ? "los compases seleccionados" : "esta parte"}.`}
       before=${html`<${FollowButton} ear=${ear} small />`}
       rhythm=${{ trigger, open: open === "rhythm", toggle: () => show("rhythm") }}
-      menu=${workspace && ((close) => html`${walk && html`<${Walk} id=${id} />`}
+      menu=${workspace && ((close) => html`<${Walk} to=${workspace.walk} />
         <${ViewMenu} view=${view} seek=${seek} close=${close} expand=${() => { workspace.close(); setWide(true); }} />`)}>
       ${workspace && !wide && workspace.tools}
       ${workspace && !wide && pending && open !== "settings" && save}
@@ -472,6 +472,6 @@ export function Rehearsal({ id, song, notation, home, workspace, openSheet }) {
         <button type="button" class="btn small" onClick=${() => editor.resolve(true)}>Conservar mi borrador</button></div>
     </div>`}
     ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} practice=${practice} workspace=${workspace}
-      lead=${lead} save=${save} pending=${waiting && (late || !editor.auto || editor.hold)} step=${step} finish=${finish} walk=${!home.endsWith("/directo")} />`}
+      lead=${lead} save=${save} pending=${waiting && (late || !editor.auto || editor.hold)} step=${step} finish=${finish} />`}
   </div>`;
 }

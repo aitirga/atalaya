@@ -12,12 +12,10 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from .music import CANONICAL, clean_song, plain, shift_chord, sounds, sung_again
+from .music import CANONICAL, NOTES, clean_song, plain, shift_chord, sounds, sung_again
 
 ALIKE = 0.55  # how much of a line's letters must be in the sheet, in threes, to be that line
 _STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-_KEYS = ("C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
-_MINOR_KEYS = ("Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm")
 _MAJOR = {(0, ""), (2, "m"), (4, "m"), (5, ""), (7, ""), (9, "m")}
 _MINOR = {(0, "m"), (3, ""), (5, "m"), (7, "m"), (7, ""), (8, ""), (10, "")}
 
@@ -30,26 +28,18 @@ def key_of(names: list[str]) -> str:
             step = (_STEPS[match[1]] + {"#": 1, "b": -1}.get(match[2], 0)) % 12
             chords.append((step, "m" if re.match(r"m(?!aj)", match[3]) else ""))
     best, most = "", 0.0
-    for scale, keys, home in ((_MAJOR, _KEYS, ""), (_MINOR, _MINOR_KEYS, "m")):
-        for tonic, key in enumerate(keys):
+    for scale, home in ((_MAJOR, ""), (_MINOR, "m")):
+        for tonic, note in enumerate(NOTES):
             degrees = [((step - tonic) % 12, kind) for step, kind in chords]
             points = sum((one in scale) + 0.3 * (one == (0, home)) for one in degrees) / (len(degrees) or 1)
             points += 0.35 * (degrees[-1:] == [(0, home)]) + 0.2 * (degrees[:1] == [(0, home)])
             if points > most + 1e-9:
-                best, most = key, points
+                best, most = note + home, points
     return best
 
 
 def _tonic(key: str) -> int:
     return (_STEPS[key[0]] + {"#": 1, "b": -1}.get(key[1:2], 0)) % 12
-
-
-def letters_for(key: str, steps: int) -> int | None:
-    """How many letters a song in this key moves with those semitones, for shift_chord; None if it is not known."""
-    if not key:
-        return None
-    keys = _MINOR_KEYS if key.endswith("m") else _KEYS
-    return "CDEFGAB".index(keys[(_tonic(key) + steps) % 12][0]) - "CDEFGAB".index(key[0])
 
 
 def _between(mine: str, theirs: str) -> int:
@@ -59,11 +49,11 @@ def _between(mine: str, theirs: str) -> int:
     return (_tonic(theirs) + 3 * theirs.endswith("m") - _tonic(mine) - 3 * mine.endswith("m")) % 12
 
 
-def _moved(line: dict[str, Any], steps: int, letters: int | None) -> dict[str, Any]:
+def _moved(line: dict[str, Any], steps: int) -> dict[str, Any]:
     return {
         **line,
         "chords": [
-            {**one, **{name: shift_chord(one[name], steps, letters) for name in ("name", "alt", "or") if one.get(name)}}
+            {**one, **{name: shift_chord(one[name], steps) for name in ("name", "alt", "or") if one.get(name)}}
             for one in line["chords"]
         ],
     }
@@ -255,12 +245,11 @@ def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "", extend: b
     # What is played and not sung is ours, whatever they have: it goes on in the tone of their chords.
     ours = key_of(names_of(song))
     steps = _between(ours, key or key_of(names_of(sheet)))
-    letters_moved = letters_for(ours, steps)
     for part in song["sections"]:
         lines = []
         for line in part["lines"]:
             if not line["text"]:
-                lines.append(_moved(line, steps, letters_moved))
+                lines.append(_moved(line, steps))
                 continue
             text = sung_again(line)[0]["text"]
             letters, places = _letters(text)

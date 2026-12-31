@@ -20,6 +20,7 @@ import { SongEditor } from "./song-editor.js";
 import { resumeRehearsals } from "./song-edition.js";
 import { LiveTab } from "./songs-live.js";
 import { SeekSheet } from "./songs-seek.js";
+import { Twins } from "./songs-twins.js";
 
 const HOME = "#/casa/tools/canciones";
 const TABS = [
@@ -274,17 +275,27 @@ const useShelf = (name) => {
   return [value, (next) => { shelf[name] = next; setValue(next); }];
 };
 
-/** From a song to the one before or after it in the list it was opened from. */
-export function Walk({ id }) {
-  const { songs } = shelf;
-  const ids = shelf.ids.filter((one) => songs.some((song) => song.id === one && !song.pending));
-  const at = ids.indexOf(id);
-  if (at < 0 || ids.length < 2) return null;
+/** The songs before and after one in the list it was opened from, or among all of them: { at, count, name, before,
+ * after, go(by) }. Null while singing, where the queue says what comes next. */
+export function besides(id) {
+  if (location.hash.endsWith("/directo")) return null;
+  const songs = shelf.songs.filter((song) => !song.pending && song.sections.length);
+  const listed = shelf.ids.includes(id);
+  const order = listed ? shelf.ids.map((one) => songs.find((song) => song.id === one)).filter(Boolean) : songs;
+  const at = order.findIndex((song) => song.id === id);
+  if (at < 0 || order.length < 2) return null;
+  return { at, count: order.length, name: listed ? shelf.name : "Todas", before: order[at - 1], after: order[at + 1],
+    go: (by) => location.replace(`${HOME}/${order[at + by].id}${location.hash.endsWith("/ensayo") ? "/ensayo" : ""}`) };
+}
+
+/** The two arrows from a song to the one before or after it, with what goes between them, or else where it is. */
+export function Walk({ to, children = null }) {
+  if (!to) return children;
   const step = (by, icon, label) => {
-    const song = songs.find((one) => one.id === ids[at + by]);
-    return html`<button type="button" class="round" aria-label=${song ? `${label}: ${song.title}` : label} title=${song?.title} disabled=${!song} onClick=${() => location.replace(`${HOME}/${song.id}${location.hash.endsWith("/ensayo") ? "/ensayo" : ""}`)}><${Icon} name=${icon} /></button>`;
+    const song = by < 0 ? to.before : to.after;
+    return html`<button type="button" class="round" aria-label=${song ? `${label}: ${song.title}` : label} title=${song?.title} disabled=${!song} onClick=${() => to.go(by)}><${Icon} name=${icon} /></button>`;
   };
-  return html`<nav class="sg-walk" aria-label="Pasar de una canción a otra">${step(-1, "left", "Anterior")}<span>${shelf.name}<b>${at + 1} de ${ids.length}</b></span>${step(1, "chevron", "Siguiente")}</nav>`;
+  return html`<nav class=${`sg-walk${children ? " around" : ""}`} aria-label="Pasar de una canción a otra">${step(-1, "left", "Anterior")}${children || html`<span>${to.name}<b>${to.at + 1} de ${to.count}</b></span>`}${step(1, "chevron", "Siguiente")}</nav>`;
 }
 
 /** A song whose photo was read again can go back to what it said, and from there to what was read. */
@@ -361,7 +372,8 @@ function Library({ data, act, setData, remove }) {
         </div>
         <${Pills} label="Qué canciones" value=${filter} onChange=${setFilter} options=${filters} />
       </div>
-      ${groups ? groups.map(({ batch, songs }) => {
+      ${filter === "twice" && !search ? html`<${Twins} songs=${read} repeated=${data.repeated} book=${book} home=${HOME} act=${act} remove=${remove} onOpen=${open} />`
+      : groups ? groups.map(({ batch, songs }) => {
         const missing = songs.filter((song) => !book.songs.includes(song.id) && !data.repeated[song.id]).map((song) => song.id);
         const unfolded = !folded.includes(batch.id);
         return html`<section class="sc-from" key=${batch.id}>

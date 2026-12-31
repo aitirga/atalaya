@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any
 
-from .music import read_chord, words
+from .music import read_chord, shift_chord, words
 
 METERS = {"2/4": 4, "3/4": 6, "4/4": 8, "6/8": 6, "5/8": 5}
 SWING = {"6/8": 50, "5/8": 75}  # the most each meter takes; 67 in the others
@@ -94,7 +94,7 @@ def clean(raw: Any) -> dict[str, Any]:
             if (
                 not isinstance(bar, list)
                 or len(bar) > 4
-                or any(not isinstance(chord, str) or read_chord(chord) != chord for chord in bar)
+                or any(not isinstance(chord, str) or read_chord(chord) != shift_chord(chord, 0) for chord in bar)
             ):
                 raise ValueError("Hay un acorde desconocido o más de cuatro por compás.")
         levels, on = part.get("levels"), part.get("on")
@@ -124,7 +124,7 @@ def clean(raw: Any) -> dict[str, Any]:
                 "id": ident,
                 "kind": part["kind"],
                 "name": name,
-                "bars": bars,
+                "bars": [[shift_chord(chord, 0) for chord in bar] for bar in bars],
                 "rows": _rows(part, size),
                 "guitar": part["guitar"],
                 "levels": levels,

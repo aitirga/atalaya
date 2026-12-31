@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { bisEverywhere, closed, opened, reflow, sameParts, setBis, spelledIn, stretchBis, tidyPart, timesBis, writeSame } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { bisEverywhere, closed, opened, reflow, sameParts, setBis, stretchBis, tidyPart, timesBis, writeSame } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const line = (text, ...chords) => ({ text, chords: chords.map(([at, name]) => ({ at, name })) });
 const part = (kind, ...lines) => ({ kind, lines: lines.map((one) => (typeof one === "string" ? line(one) : one)) });
@@ -82,22 +82,6 @@ test("when it ends an empty line has made two verses, and the ones at its ends a
   assert.deepEqual(tidied(song(part("chorus", "Gora"), part("chorus", "")), 1), [[]]);
   assert.equal(tidied(song(part("chorus", "")), 0), null);
 });
-
-test("a chord told by its keys is written as the song would", () => {
-  const inKey = (key, ...chords) => ({ key, sections: [{ kind: "verse", lines: [{ text: "Bat", chords: chords.map((name, at) => ({ at, name })) }] }] });
-  const spell = (key, name, ...chords) => spelledIn(inKey(key, ...chords), name);
-  assert.equal(spell("E", "Ab"), "G#");
-  assert.equal(spell("E", "E/Ab"), "E/G#");
-  assert.equal(spell("Db", "F#"), "Gb");
-  assert.equal(spell("C", "C#dim"), "C#dim");
-  assert.equal(spell("C", "C#"), "Db");
-  assert.equal(spell("C", "F#m7b5"), "F#m7b5");
-  assert.equal(spell("C", "D/F#"), "D/F#");
-  assert.equal(spell("Fm", "Ab7"), "Ab7");
-  assert.equal(spell("C", "Eb7", "D#"), "D#7");
-  assert.equal(spelledIn({ sections: [] }, "Bb7"), "Bb7");
-});
-
 test("a «bis» is sung more times or fewer, and what it does goes to the equal choruses", () => {
   const line = (text, ...names) => ({ text, chords: names.map((name, at) => ({ at, name })) });
   const chorus = () => ({ kind: "chorus", lines: [line("Bat eta", "C"), line("bi eta (bis)", "G")] });

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { notesOf, bisHere, dropSection, setBis, carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { notesOf, bisHere, dropSection, setBis, carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, readChord, replaceChord, showChord, twinsOf, chordLabel, joinQuality, keyOf, layLine, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -171,19 +171,21 @@ test("the key of a song is told from its chords", () => {
 
 test("a song goes straight to another key, its chords written as they are there", () => {
   const to = (from, key) => shiftSong(from, wayTo(keyOf(from), key));
-  const carol = song("C", "F", "G7", "Am", "E7/G#", "C");
+  const carol = song("C", "F", "G7", "Am", "E7/Ab", "C");
   assert.equal(names(to(carol, "F")), "F Bb C7 Dm A7/C# F");
-  assert.equal(names(to(carol, "E")), "E A B7 C#m G#7/B# E".replace("B#", "C"));
-  assert.equal(names(to(carol, "Ab")), "Ab Db Eb7 Fm C7/E Ab");
-  assert.equal(names(to(carol, "Db")), "Db Gb Ab7 Bbm F7/A Db");
+  assert.equal(names(to(carol, "E")), "E A B7 C#m Ab7/C E");
+  assert.equal(names(to(carol, "Ab")), "Ab C# Eb7 Fm C7/E Ab");
+  assert.equal(names(to(carol, "C#")), "C# F# Ab7 Bbm F7/A C#");
   assert.equal(names(to(song("Am", "Dm", "E7", "Am"), "Cm")), "Cm Fm G7 Cm");
-  for (const key of ["Db", "E", "F#", "Bb", "A"]) assert.equal(names(to(to(carol, key), "C")), names(carol), `there and back by ${key}`);
+  for (const key of ["C#", "E", "F#", "Bb", "A"]) assert.equal(names(to(to(carol, key), "C")), names(carol), `there and back by ${key}`);
   assert.equal(wayTo("C", "A"), -3);
   assert.equal(wayTo("C", "F#"), 6);
   assert.equal(shiftKey("Am", 3), "Cm");
-  assert.equal(lettersFor(song(), 3), null);
+  assert.equal(shiftKey("G#m", 0), "Abm");
+  assert.equal(names(shiftSong(song("G#m7/D#", "Db", "A#dim"), 0)), "Abm7/Eb C# Bbdim");
+  assert.equal(showChord("G#7/B#", "latin"), "Lab7/Do");
   assert.equal(shiftSong({ ...carol, key: "C" }, 2).key, "D");
-  assert.equal(names(shiftSong(song("N.C.", "C"), 1)), "N.C. Db");
+  assert.equal(names(shiftSong(song("N.C.", "C"), 1)), "N.C. C#");
 });
 
 test("a chord is built a tension at a time", () => {
@@ -213,8 +215,7 @@ test("a chord is built a tension at a time", () => {
   }
   assert.deepEqual(splitQuality("add9"), { base: "", tensions: ["9"], added: true });
   assert.equal(joinQuality("m7b5", []), "m7b5");
-  assert.deepEqual(bassesOf("E").slice(6, 9), ["F#", "G", "G#"]);
-  assert.equal(bassesOf("F")[8], "Ab");
+  assert.deepEqual(["C#", "Mib", "FA#", "LAB", "Sib", "Sol#m7/Re#"].map(readChord), ["C#", "Eb", "F#", "Ab", "Bb", "Abm7/Eb"]);
 });
 
 test("the player's own version has more chords, and only they see them", () => {
@@ -310,6 +311,6 @@ test("lines are paired by their syllables when one verse has more", () => {
 
 test("the chords of the key are offered", () => {
   assert.deepEqual(chordsOfKey("C", true), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]);
-  assert.deepEqual(chordsOfKey("Ab", false), ["Ab", "Bbm", "Cm", "Db", "Eb7", "Fm", "Gdim"]);
+  assert.deepEqual(chordsOfKey("Ab", false), ["Ab", "Bbm", "Cm", "C#", "Eb7", "Fm", "Gdim"]);
   assert.deepEqual(chordsOfKey("Cm", true), ["Cm7", "Dm7b5", "Ebmaj7", "Fm7", "G7", "Abmaj7", "Bb7"]);
 });

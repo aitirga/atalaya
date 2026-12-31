@@ -316,6 +316,20 @@ def test_a_book_kept_before_takes_the_new_defaults_once(tmp_path):
     assert Songs(tmp_path).book["notation"] == "latin"
 
 
+def test_what_was_kept_with_other_names_for_its_notes_is_called_as_now(tmp_path):
+    line = {"text": "Bat", "chords": [{"at": 0, "name": "G#m7/D#", "or": "Db"}], "rep": [[{"at": 0, "name": "A#"}]]}
+    song = {"id": "a" * 12, "rev": 3, "title": "Bat", "author": "", "key": "G#m", "photos": [], "capo": 0}
+    song["sections"] = [{"kind": "verse", "lines": [line]}]
+    plan = {"rev": 1, "arrangement": {"parts": [{"bars": [["G#m", "Db7"], []]}]}}
+    (tmp_path / "songs.json").write_text(json.dumps({"version": 3, "songs": [song], "arrangements": {"a" * 12: plan}}))
+    store = Songs(tmp_path)
+    (kept,) = store.songs
+    assert (kept["key"], kept["rev"]) == ("Abm", 3)
+    (line,) = kept["sections"][0]["lines"]
+    assert line["chords"] == [{"at": 0, "name": "Abm7/Eb", "or": "C#"}] and line["rep"] == [[{"at": 0, "name": "Bb"}]]
+    assert store.arrangements["a" * 12]["arrangement"]["parts"][0]["bars"] == [["Abm", "C#7"], []]
+
+
 @pytest.mark.parametrize(
     "written, shown",
     [
