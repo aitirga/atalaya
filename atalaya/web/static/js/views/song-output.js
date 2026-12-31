@@ -9,6 +9,16 @@ const KEY = "songs.output";
 const devices = globalThis.navigator?.mediaDevices;
 const capable = !!(globalThis.AudioContext?.prototype.setSinkId && devices?.enumerateDevices);
 
+// Zero is a valid preference when following the visual pulse. Never unmute on
+// the user's behalf, even on a new song or with a different speaker connected.
+export function MutedMonitor({ volume, change }) {
+  if (volume !== 0) return null;
+  return html`<div class="sg-warn sg-row" role="status">
+    <span>El volumen de escucha está a cero.</span>
+    <button type="button" class="btn small" onClick=${() => change(0.3)}>Subir al 30 %</button>
+  </div>`;
+}
+
 export function useSongOutput(onLost) {
   const [sink, setSink] = useState(() => capable && readPref(KEY) || "");
   const [options, setOptions] = useState([]);

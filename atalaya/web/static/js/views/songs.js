@@ -17,6 +17,7 @@ import { BookTab, ShareTab, dropSong } from "./songs-book.js";
 import { BatchHead, BatchSheet, Search, SongWords, byBatch } from "./songs-cards.js";
 import { useStripMenu } from "./quick-actions.js";
 import { SongEditor } from "./song-editor.js";
+import { resumeRehearsals } from "./song-edition.js";
 import { LiveTab } from "./songs-live.js";
 
 const HOME = "#/casa/tools/canciones";
@@ -399,7 +400,7 @@ export function Songbook() {
     }
     return undefined;
   }, []);
-  useEffect(() => { load(); }, []);
+  useEffect(() => { resumeRehearsals(); load(); }, []);
   const act = useCallback(async (path, method, body) => {
     const send = () => songsApi(path, method, body);
     const book = path === "/book";

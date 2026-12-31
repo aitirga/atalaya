@@ -109,8 +109,8 @@
 .sa-loop-row .btn.small { min-height: 44px; }
 .sa-loop .sg-note { margin: 6px 0 0; }
 .sa-listen-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 28px; }
-.sa-listen-row .sr-check, .sa-loop .sr-check { min-height: 44px; cursor: pointer; }
-.sa-listen-row .sr-check input, .sa-loop .sr-check input { flex: none; width: 21px; height: 21px; accent-color: var(--accent); }
+.sa-listen .sr-check, .sa-loop .sr-check { min-height: 44px; cursor: pointer; }
+.sa-listen .sr-check input, .sa-loop .sr-check input { flex: none; width: 21px; height: 21px; accent-color: var(--accent); }
 .sa-volume { flex: 1 1 280px; max-width: 460px; gap: 10px; font-size: 14px; font-weight: 550; }
 .sa-volume .icon { flex: none; width: 18px; height: 18px; color: var(--text-2); }
 .sa-listen details { padding-top: 6px; border-top: 1px solid var(--line); }

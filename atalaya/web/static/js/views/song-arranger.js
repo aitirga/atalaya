@@ -8,6 +8,7 @@ import { KINDS, TRACKS, brief, cleanName, localChoices, parseBar, proposal, resi
 import { audible, playBand } from "../songs-band.js";
 import { DRUMS, PATTERNS, division, editHit } from "../songs-rhythm.js";
 import { toast } from "../store.js";
+import { MutedMonitor } from "./song-output.js";
 import { songsApi } from "./songs.js";
 
 export const countOf = (n) => `${n} ${n === 1 ? "compás" : "compases"}`;
@@ -142,7 +143,7 @@ export function Mixer({ part, meter, patch, generate, measuring }) {
   </section>`;
 }
 
-export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, warning, accept, close }) {
+export function Generator({ id, plan, part, ai, canDuplicate, volume, changeVolume, sink, warning, accept, close }) {
   const [mode, setMode] = useState(ai ? "ai" : "local");
   const [style, setStyle] = useState("");
   const [energy, setEnergy] = useState(1);
@@ -228,6 +229,7 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, warn
       </div>
       <p class="sg-note">En color, los cambios entre las dos mezclas. Aplicar solo modifica las pistas elegidas.</p>`}
       ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
+      ${comparing && html`<${MutedMonitor} volume=${volume} change=${(level) => { changeVolume(level); player.current?.volume(level); }} />`}
       ${comparing && (warning || audioError) && html`<p class="sg-warn" role="alert">${warning || audioError}</p>`}
       ${choices.map((take, i) => {
         const name = i ? "B" : "A", other = choices[1 - i];

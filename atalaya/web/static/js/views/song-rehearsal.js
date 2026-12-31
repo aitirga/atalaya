@@ -1,5 +1,5 @@
 // Ensayo: a private arrangement and an audio transport, independent of the shared stand.
-import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
@@ -10,15 +10,15 @@ import { audible, exportBand, playBand } from "../songs-band.js";
 import { MIN_BPM, MAX_BPM } from "../songs-pulse.js";
 import { readPref, toast, writePref } from "../store.js";
 import { BarEditor, Generator, Mixer, Parts, countOf } from "./song-arranger.js";
-import { useEdition } from "./song-edition.js";
+import { lastPractice, rememberPractice, useEdition } from "./song-edition.js";
 import { MidiButton } from "./song-midi.js";
-import { Output, useSongOutput } from "./song-output.js";
+import { MutedMonitor, Output, useSongOutput } from "./song-output.js";
 import { rhythmSettings, useTempoInput } from "./song-rhythm.js";
 
 const timeOf = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-function useBand(editor, rhythm) {
-  const [scope, setScope] = useState("part");
+function useBand(editor, rhythm, practice) {
+  const [scope, setScope] = useState(["song", "here"].includes(practice?.scope) ? practice.scope : "part");
   const [playing, setPlaying] = useState(false);
   const [cursor, setCursor] = useState(null);
   const [volume, setVolume] = useState(rhythm.volume);
@@ -51,9 +51,14 @@ function useBand(editor, rhythm) {
     };
     try {
       const startId = scope === "song" ? editor.plan.parts[0].id : editor.selected;
+      let started = false;
       player.current = playBand({
         read: editor.read, startId, loop: scope === "part", practice, countIn, volume, sink: output.sink,
-        position: setCursor, done: stop, failed,
+        position: (at) => {
+          setCursor(at);
+          if (!started) { started = true; editor.played(); }
+        },
+        done: stop, failed,
       });
       setPlaying(true);
     } catch { failed(); }
@@ -160,6 +165,7 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
     </div>
   </section>
   ${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de ${loop?.partial ? "los compases seleccionados" : "esta parte"}.</p>`}
+  ${available && html`<${MutedMonitor} volume=${band.volume} change=${(volume) => band.config({ volume })} />`}
   ${(band.output.warning || band.error) && html`<p class="sg-warn" role="alert">${band.output.warning || band.error}</p>`}
   <div class="sa-setup card">
     <div class="sa-setup-row">
@@ -201,7 +207,7 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
 }
 
 /** Set once and left alone: how it is heard here and what leaves this device. */
-function Listening({ plan, band, measuring, reset }) {
+function Listening({ plan, band, measuring, reset, auto, automatic }) {
   const { playing, volume, countIn, output, config } = band;
   const [sure, setSure] = useState(false);
   return html`<section class="sa-listen card">
@@ -213,6 +219,8 @@ function Listening({ plan, band, measuring, reset }) {
     </div>
     <${Output} output=${output} disabled=${playing} />
     <details class="sa-options"><summary>Opciones del arreglo</summary>
+      <label class="sr-check"><input type="checkbox" checked=${auto} onChange=${(e) => automatic(e.target.checked)} />Guardar automáticamente en Atalaya</label>
+      <p class="sg-note">${auto ? "Al tocar o editar, el arreglo queda guardado para la próxima vez." : "Guarda con el botón Guardar. Los cambios se quedan en este navegador hasta entonces."} Esta preferencia se aplica a los ensayos de este navegador.</p>
       <p class="sg-note">El WAV incluye todas las partes y sus volúmenes, sin la entrada. El volumen de escucha solo se usa al tocar. El arreglo es independiente de la hoja.</p>
       ${reset && html`<button type="button" class="btn small" data-sure=${sure || null} disabled=${playing || measuring}
         onClick=${() => { if (sure) reset(); setSure(!sure); }} onBlur=${() => setSure(false)}><${Icon} name="refresh" />${sure ? "¿Volver a empezar desde la hoja?" : "Volver a importar las partes de la hoja"}</button>`}
@@ -220,14 +228,19 @@ function Listening({ plan, band, measuring, reset }) {
   </section>`;
 }
 
-function Desk({ id, song, notation, editor, rhythm, band }) {
+function Desk({ id, song, notation, editor, rhythm, band, practice }) {
   const { plan, selected, change } = editor;
   const index = plan.parts.findIndex((one) => one.id === selected);
   const part = plan.parts[index], count = barCount(plan);
-  const [settings, configure] = useState({});
-  useEffect(() => { configure({}); }, [part.id, part.bars.length]);
-  const loop = band.scope === "part" ? practiceFor(part, plan.bpm, settings) : null;
-  const updateLoop = (edits) => configure((old) => edits ? { ...old, ...edits } : {});
+  const [settings, configure] = useState(practice);
+  const match = settings?.selected === selected && settings.length === part.bars.length;
+  const loop = band.scope === "part" ? practiceFor(part, plan.bpm, match ? settings : {}) : null;
+  const updateLoop = (edits) => configure({ ...(match && edits ? settings : {}), ...edits, selected, length: part.bars.length });
+  useLayoutEffect(() => {
+    if (!match) { updateLoop(null); return; }
+    const { first, last, initial, step, length } = settings;
+    rememberPractice(id, { selected, scope: band.scope, length, first, last, initial, step });
+  }, [selected, part.bars.length, settings, band.scope]);
   const [generating, generate] = useState(false);
   const [capture, setCapture] = useState(null);
   const tempo = useTempoInput(null, (bpm) => {
@@ -312,9 +325,10 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
         canDuplicate=${canDuplicate} duplicate=${() => insert(copyPart(part))} groove=${groove} applyGroove=${applyGroove} />
     </div>
     ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
-    <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${song.sections && reset} />
+    <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${song.sections && reset}
+      auto=${editor.auto} automatic=${editor.automatic} />
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
-      volume=${band.volume} sink=${band.output.sink} warning=${band.output.warning} close=${() => generate(false)}
+      volume=${band.volume} changeVolume=${(volume) => band.config({ volume })} sink=${band.output.sink} warning=${band.output.warning} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
   </div>`;
 }
@@ -328,8 +342,9 @@ export function Rehearsal({ id, song, notation, home, modes }) {
     } catch { /* use the practice settings of this song */ }
     return base;
   });
-  const editor = useEdition(id, song, rhythm, notation);
-  const band = useBand(editor, rhythm);
+  const [practice] = useState(() => lastPractice(id));
+  const editor = useEdition(id, song, rhythm, notation, practice);
+  const band = useBand(editor, rhythm, practice);
   const [typing, setTyping] = useState(false);
   const step = (action) => { band.stop(); action(); };
   // The number of bars must be committed as a whole (typing "12" should
@@ -339,12 +354,13 @@ export function Rehearsal({ id, song, notation, home, modes }) {
     if (field?.matches(".sa-bar-editor input")) field.blur();
   };
   useEffect(() => {
-    const hide = () => { if (document.hidden) finish(); };
+    const leave = () => { finish(); editor.flush(true); };
+    const hide = () => { if (document.hidden) leave(); };
     document.addEventListener("visibilitychange", hide);
-    addEventListener("pagehide", finish);
+    addEventListener("pagehide", leave);
     return () => {
       document.removeEventListener("visibilitychange", hide);
-      removeEventListener("pagehide", finish);
+      removeEventListener("pagehide", leave);
     };
   }, []);
   useEffect(() => {
@@ -368,15 +384,16 @@ export function Rehearsal({ id, song, notation, home, modes }) {
         onClick=${() => { finish(); editor.save(); }}>Guardar</button>
     </header>
     <div class="se-bar">${modes || (editor.offline
-      ? html`<p class="sg-note">Puedes ensayar y editar aquí. Cuando vuelva la conexión, podrás guardar en Atalaya.</p>`
+      ? html`<p class="sg-note">Puedes ensayar y editar aquí. ${editor.auto && !editor.hold ? "Los cambios se sincronizarán al recuperar la conexión." : "Cuando vuelva la conexión, podrás guardar en Atalaya."}</p>`
       : html`<a class="btn small" href=${`${home}/${id}`}>Abrir la canción</a>`)}</div>
     ${editor.error && html`<p class="sg-warn" role="alert">${editor.error}</p>`}
+    ${editor.hold && !editor.conflict && html`<p class="sg-warn" role="status">Guardado automático en pausa. Pulsa Guardar para sustituir la edición de Atalaya por este borrador.</p>`}
     ${editor.status === "failed" && html`<button type="button" class="btn" onClick=${editor.load}>Volver a abrir el ensayo</button>`}
     ${editor.conflict && html`<div class="sg-warn" role="alert">
       <p>${editor.removed ? "Este arreglo ya no está en Atalaya. Puedes conservar tu copia para volver a guardarla." : "Hay una edición más reciente en otro dispositivo. Puedes abrirla y recuperar tu borrador con Deshacer, o conservar el tuyo para guardarlo después."}</p>
       <div class="sg-row">${!editor.removed && html`<button type="button" class="btn small" onClick=${() => step(() => editor.resolve(false))}>Abrir la guardada</button>`}
         <button type="button" class="btn small" onClick=${() => editor.resolve(true)}>Conservar mi borrador</button></div>
     </div>`}
-    ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} />`}
+    ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} practice=${practice} />`}
   </div>`;
 }

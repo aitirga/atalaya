@@ -1,5 +1,6 @@
 """Opt-in browser checks for Ensayo (just probar-ensayo). Use simulated inputs and silent output."""
 
+import asyncio
 import json
 import wave
 from pathlib import Path
@@ -185,6 +186,11 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             await radio("Ensayo").click()
             await page.locator(".sa-desk").wait_for()
             assert page.url.endswith("/ensayo")
+            # Manual mode remains available for trying out an arrangement privately.
+            await page.get_by_text("Opciones del arreglo", exact=True).click()
+            automatic = page.get_by_label("Guardar automáticamente en Atalaya")
+            await expect(automatic).to_be_checked()
+            await automatic.uncheck()
             await edit("Compases de la parte", "4")
             await edit("Acordes del compás 2", "Rem Sol7")
             await button("Cuerdas").click()
@@ -230,6 +236,7 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             await expect_closed(page, 2)
             await page.reload()
             await expect(page.locator(".sa-sequence button")).to_have_count(4)
+            await expect(automatic).not_to_be_checked()
             await button("Generar").click()
             await radio("Local").click()
             await button("Generar dos propuestas").click()
@@ -328,6 +335,10 @@ async def test_practice_range_tempo_and_wav_are_independent(house, tmp_path, eng
             await expect(page.locator(".sa-mark button")).to_have_count(0)
             await button("Parar").click()
             await expect(cue.locator("b")).to_have_text("194 → 200 BPM")
+            await page.reload()
+            await expect(cue.locator("b")).to_have_text("194 → 200 BPM")
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("C/E")
+            await button("Ajustar bucle").click()
             async with page.expect_download() as downloading:
                 await button("WAV").click()
             target = tmp_path / "practice.wav"
@@ -390,6 +401,8 @@ async def test_mobile_chord_display_and_comparison(house, engine, width):
             await expect(page.locator(".sa-voicing [data-current=true]")).to_have_text("G#m7/B")
             await expect(page.locator(".sa-chord-line strong")).to_have_text("G#m7/B")
             await button("Parar").click()
+            await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
+            before_preview = house.store.rehearsal(house.song["id"])
             await button("Generar").click()
             dialog = page.get_by_role("dialog", name="Generar acompañamiento")
             await dialog.locator("textarea").fill("Guitarra y cuerdas")
@@ -405,7 +418,7 @@ async def test_mobile_chord_display_and_comparison(house, engine, width):
             await expect(dialog.locator("textarea")).to_have_value("Guitarra y cuerdas")
             await button("Cerrar sin cambios").click()
             await expect(dialog).to_have_count(0)
-            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            assert house.store.rehearsal(house.song["id"]) == before_preview
             assert not errors
         finally:
             await browser.close()
@@ -486,8 +499,6 @@ async def test_midi_chords_pulse_and_disconnect_are_local_until_accepted(house, 
             await dialog.get_by_role("checkbox").check()
             await button("Usar 120 BPM").click()
             await expect(page.get_by_label("Tempo en BPM")).to_have_value("120")
-            assert house.store.rehearsal(house.song["id"])["rev"] == 0
-            await button("Guardar").click()
             await expect(page.locator(".sa-rehearsal .se-head small")).to_have_text("Guardado")
             saved = house.store.rehearsal(house.song["id"])["arrangement"]
             original, variation = saved["parts"]
@@ -579,6 +590,199 @@ async def test_midi_unsupported_keeps_manual_tempo_and_microphone(house):
             await browser.close()
 
 
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+async def test_first_play_saves_the_proposed_arrangement_once_and_remembers_practice(house, engine):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(service_workers="block")
+        page.set_default_timeout(7500)
+        await page.add_init_script(STUDIO)
+        writes = []
+        page.on("request", lambda r: writes.append(r) if r.method == "PUT" and r.url.endswith("/arrangement") else None)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            status = page.locator(".sa-rehearsal header small")
+            await expect(status).to_have_text("Se guardará al tocar o editar")
+            await button("Generar").click()
+            await page.get_by_role("radio", name="Local").click()
+            await button("Generar dos propuestas").click()
+            await button("Escuchar A").click()
+            await expect(button("Parar A")).to_be_visible()
+            await button("Cerrar sin cambios").click()
+            assert not writes
+            await button("Tocar").click()
+            await expect(status).to_have_text("Guardado")
+            await button("Parar").click()
+            saved = house.store.rehearsal(house.song["id"])
+            assert saved["rev"] == 1
+            assert saved["arrangement"]["parts"][0]["bars"] == [["C"]]
+            await page.reload()
+            await expect(status).to_have_text("Guardado")
+            await button("Tocar").click()
+            await button("Parar").click()
+            await expect(button("Guardar")).to_be_disabled()
+            assert len(writes) == 1
+
+            await button("Variación").click()
+            await button("Añadir compás").click()
+            await page.get_by_label("Nombre de la parte").fill("Pasaje")
+            await page.get_by_label("Nombre de la parte").press("Enter")
+            await button("Ajustar bucle").click()
+            await page.get_by_label("Primer compás del bucle").select_option("1")
+            await page.get_by_label("Subir el tempo en cada vuelta").check()
+            await page.get_by_label("Incremento por vuelta").select_option("6")
+            await expect(status).to_have_text("Guardado")
+            await page.get_by_role("radio", name="Letra", exact=True).click()
+            await page.get_by_role("radio", name="Ensayo", exact=True).click()
+            await expect(page.get_by_label("Nombre de la parte")).to_have_value("Pasaje")
+            await expect(page.locator(".sa-loop-cue")).to_contain_text("Compás 2")
+            await button("Ajustar bucle").click()
+            await expect(page.get_by_label("Incremento por vuelta")).to_have_value("6")
+            await button("Quitar compás").click()
+            await expect(page.locator(".sa-loop-cue")).to_have_count(0)
+            await expect(status).to_have_text("Guardado")
+            # A different browser gets the same arrangement, without the local loop.
+            other = await browser.new_page(service_workers="block")
+            await other.goto(house.url + "/ensayo")
+            await expect(other.locator(".sa-sequence button")).to_have_count(2)
+            await expect(other.locator(".sa-part-name b").last).to_have_text("Pasaje")
+            await expect(other.locator(".sa-loop-cue")).to_have_count(0)
+            assert set(writes[-1].post_data_json) == {"rev", "arrangement"}
+            assert "línea privada" not in writes[-1].post_data
+            house.model.assert_not_awaited()
+        finally:
+            await browser.close()
+
+
+async def test_autosave_serializes_edits_and_an_undo_during_a_slow_write(house):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(service_workers="block")
+        page.set_default_timeout(7500)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        revisions = []
+
+        async def hold_first(route):
+            if route.request.method != "PUT":
+                return await route.continue_()
+            revisions.append(route.request.post_data_json["rev"])
+            response = await route.fetch()
+            if len(revisions) == 1:
+                started.set()
+                await release.wait()
+            await route.fulfill(response=response)
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            status = page.locator(".sa-rehearsal header small")
+            await page.get_by_role("button", name="Guardar", exact=True).click()
+            await expect(status).to_have_text("Guardado")
+            await page.route("**/arrangement", hold_first)
+            add = page.get_by_role("button", name="Añadir compás")
+            await add.click()
+            await asyncio.wait_for(started.wait(), 5)
+            await page.get_by_role("button", name="Deshacer arreglo").click()
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("1")
+            await page.get_by_role("radio", name="Letra", exact=True).click()
+            assert revisions == [1]
+            release.set()
+            await page.get_by_role("radio", name="Ensayo", exact=True).click()
+            await expect(status).to_have_text("Guardado")
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("1")
+            assert revisions == [1, 2]
+            assert house.store.rehearsal(house.song["id"])["rev"] == 3
+            # A burst of changes needs a single PUT with the final value.
+            await add.click()
+            await add.click()
+            await add.click()
+            await expect(status).to_have_text("Guardado")
+            assert revisions == [1, 2, 3]
+            saved = house.store.rehearsal(house.song["id"])["arrangement"]
+            assert len(saved["parts"][0]["bars"]) == 4
+            await expect(page.get_by_role("alert")).to_have_count(0)
+        finally:
+            release.set()
+            await browser.close()
+
+
+async def test_autosave_after_leaving_while_offline_only_resumes_queued_edits(house):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(service_workers="block")
+        page.set_default_timeout(7000)
+        try:
+            await page.goto(house.url + "/ensayo")
+            await page.locator(".sa-desk").wait_for()
+            await page.context.set_offline(True)
+            await page.get_by_role("button", name="Añadir compás").click()
+            await page.get_by_role("radio", name="Letra", exact=True).click()
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            async with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/arrangement")):
+                await page.context.set_offline(False)
+            await page.get_by_role("radio", name="Ensayo", exact=True).click()
+            status = page.locator(".sa-rehearsal header small")
+            await expect(status).to_have_text("Guardado")
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("2")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 1
+            await page.get_by_text("Opciones del arreglo", exact=True).click()
+            await page.get_by_label("Guardar automáticamente en Atalaya").uncheck()
+            await page.context.set_offline(True)
+            await page.get_by_role("button", name="Añadir compás").click()
+            await page.get_by_role("radio", name="Letra", exact=True).click()
+            await page.context.set_offline(False)
+            await page.reload()
+            await page.get_by_role("radio", name="Ensayo", exact=True).click()
+            await expect(status).to_have_text("Borrador en este dispositivo")
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("3")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 1
+        finally:
+            await browser.close()
+
+
+async def test_a_silent_loop_explains_the_selected_bars_and_zero_monitor_volume(house):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(viewport={"width": 320, "height": 720}, service_workers="block")
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            await button("Añadir compás").click()
+            field = page.get_by_label("Acordes del compás 2", exact=True)
+            await field.fill("")
+            await field.press("Enter")
+            await button("Bajo").click()
+            await button("Batería").click()
+            await expect(button("Tocar")).to_be_enabled()
+            await button("Ajustar bucle").click()
+            await page.get_by_label("Primer compás del bucle").select_option("1")
+            await expect(button("Tocar")).to_be_disabled()
+            await expect(page.locator(".sa-desk .sg-warn")).to_contain_text("compases seleccionados")
+            await button("Restablecer bucle").click()
+            await expect(button("Tocar")).to_be_enabled()
+            await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
+            saved = house.store.rehearsal(house.song["id"])
+            volume = page.get_by_label("Volumen de escucha", exact=True)
+            await volume.fill("0")
+            await button("Tocar").click()
+            await expect(volume).to_have_value("0")
+            await button("Subir al 30 %").click()
+            await expect(volume).to_have_value("30")
+            await button("Parar").click()
+            await expect(button("Guardar")).to_be_disabled()
+            assert house.store.rehearsal(house.song["id"]) == saved
+        finally:
+            await browser.close()
+
+
 async def test_offline_draft_preserves_the_other_edit_and_waits_for_a_decision(house):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -610,6 +814,10 @@ async def test_offline_draft_preserves_the_other_edit_and_waits_for_a_decision(h
             await expect(second.locator(".sa-sequence button")).to_have_count(2)
             await second.get_by_role("button", name="Deshacer arreglo").click()
             await expect(second.get_by_label("Compases de la parte")).to_have_value("3")
+            await expect(second.get_by_text("Guardado automático en pausa.", exact=False)).to_be_visible()
+            await second.reload()
+            await expect(second.get_by_text("Guardado automático en pausa.", exact=False)).to_be_visible()
+            await expect(second.get_by_label("Compases de la parte")).to_have_value("3")
             assert house.store.rehearsal(house.song["id"])["rev"] == 1
         finally:
             await browser.close()
@@ -635,10 +843,10 @@ async def test_offline_start_from_draft_and_saved_tab_survives_reconnecting_whil
                     });
                 }"""
             )
+            await context.set_offline(True)
             await page.get_by_role("button", name="Añadir compás").click()
             await page.get_by_role("button", name="Cuerdas", exact=True).click()
             await page.close()
-            await context.set_offline(True)
             page = await context.new_page()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -654,13 +862,12 @@ async def test_offline_start_from_draft_and_saved_tab_survives_reconnecting_whil
             await page.get_by_role("button", name="Tocar", exact=True).click()
             await expect(page.locator(".sa-beats [data-active=true]")).to_have_count(1)
             await context.set_offline(False)
-            await expect(status).to_have_text("Borrador en este dispositivo")
+            await expect(status).to_have_text("Guardado")
             await expect(page.get_by_role("link", name="Abrir la canción")).to_be_visible()
             await expect(page.get_by_role("button", name="Parar", exact=True)).to_be_visible()
             assert await page.evaluate("contexts.length === 1 && contexts[0].state === 'running'")
-            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            assert house.store.rehearsal(house.song["id"])["rev"] == 1
             await page.get_by_role("button", name="Parar", exact=True).click()
-            await page.get_by_role("button", name="Guardar", exact=True).click()
             await expect(status).to_have_text("Guardado")
             assert await page.evaluate(
                 """id => localStorage.getItem('atalaya.songs.rehearsal.' + id) === null &&
@@ -700,6 +907,8 @@ async def test_rehearsal_stages_an_update_and_reloads_once_when_safe(house):
             await page.get_by_label("Entrada de un compás").uncheck()
             await page.get_by_role("button", name="Tocar", exact=True).click()
             await expect(page.locator(".sa-beats [data-active=true]")).to_have_count(1)
+            await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
+            before_offline = house.store.rehearsal(house.song["id"])["rev"]
             await page.context.set_offline(True)
             await page.get_by_role("button", name="Cuerdas", exact=True).click()
             await page.evaluate("""() => {
@@ -725,10 +934,9 @@ async def test_rehearsal_stages_an_update_and_reloads_once_when_safe(house):
                 "aria-pressed", "true"
             )
             await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
-            await page.get_by_role("button", name="Guardar", exact=True).click()
             await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
             assert await page.evaluate("sessionStorage.opens") == "2"
-            assert house.store.rehearsal(house.song["id"])["rev"] == 1
+            assert house.store.rehearsal(house.song["id"])["rev"] == before_offline + 1
             assert not errors
         finally:
             await browser.close()
@@ -828,11 +1036,14 @@ async def test_edit_before_blur_can_save_and_survives_leaving_the_page(house, en
             await page.get_by_label("Compases de la parte").fill("12")
             await page.evaluate("window.dispatchEvent(new Event('pagehide'))")
             await expect(page.locator(".sa-bars label")).to_have_count(12)
+            await expect(status).to_have_text("Guardado")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 3
             await page.get_by_label("Nombre de la parte").fill("Pasaje")
             await page.reload()
             await expect(page.get_by_label("Nombre de la parte")).to_have_value("Pasaje")
             await expect(page.get_by_label("Compases de la parte")).to_have_value("12")
-            assert house.store.rehearsal(house.song["id"])["rev"] == 2
+            await expect(status).to_have_text("Guardado")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 4
         finally:
             await browser.close()
 
