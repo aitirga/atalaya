@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.208
+
+- El Cancionero reúne letra, acordes y ensayo en una sola hoja. Mantén pulsada una palabra para corregirla o arrastra un acorde para moverlo. Ensayo y directo comparten atril, volumen de escucha hasta el 600 % y mezclador flotante por instrumento. La mezcla de directo es temporal.
+
 ## 0.10.207
 
 - El Cancionero permite abrir el ensayo del iPad en MIDIWeb Browser y conectar el piano por Bluetooth desde Ensayo. Avisa si quedan cambios por guardar antes de cambiar de navegador.
