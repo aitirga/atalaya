@@ -274,6 +274,52 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
 
 
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 320), ("webkit", 390)])
+async def test_switch_from_rehearsal_to_words_and_rotate_without_clipping(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(viewport={"width": 1050, "height": 720}, service_workers="block")
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if engine == "chromium":
+            await page.add_init_script("""const supports = CSS.supports.bind(CSS);
+                CSS.supports = (...args) => args[0] !== "field-sizing" && supports(...args);""")
+        try:
+            await page.goto(house.url + "/ensayo")
+            await page.locator(".sa-desk").wait_for()
+            if engine == "chromium":
+                await page.add_style_tag(content=".se-block textarea {field-sizing: fixed}")
+            await page.get_by_role("radio", name="Letra", exact=True).click()
+            await page.get_by_role("button", name="Duplicar sección", exact=True).click()
+            field = page.locator(".se-block textarea").first
+            line = "Una línea de prueba que ocupa varias líneas en una pantalla estrecha."
+            text = f"{line} {line}\n{line} {line}"
+            await field.fill(text)
+            await page.evaluate("document.fonts.ready")
+            wide = await field.evaluate("node => node.clientHeight")
+            await page.set_viewport_size({"width": width, "height": 840})
+            await page.wait_for_function(
+                """wide => {
+                    const area = document.querySelector('.se-block textarea');
+                    return area.clientHeight > wide && area.clientHeight + 1 >= area.scrollHeight;
+                }""",
+                arg=wide,
+            )
+            await page.wait_for_function("() => document.documentElement.scrollWidth <= innerWidth", timeout=2500)
+            assert await page.locator(".se-block-foot").last.evaluate("node => node.scrollWidth <= node.clientWidth")
+            await expect(field).to_have_value(text)
+            await page.set_viewport_size({"width": 1050, "height": 720})
+            await page.wait_for_function(
+                "wide => document.querySelector('.se-block textarea').clientHeight <= wide + 1", arg=wide
+            )
+            await page.get_by_role("radio", name="Ensayo", exact=True).click()
+            await page.locator(".sa-desk").wait_for()
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 320), ("webkit", 390)])
 async def test_practice_range_tempo_and_wav_are_independent(house, tmp_path, engine, width):
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch()

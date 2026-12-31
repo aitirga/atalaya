@@ -620,13 +620,31 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
 
 // ---- «Letra» ----------------------------------------------------------------------------------------
 
-/** A text box as tall as its text. */
+// Let the browser wrap and resize the lyrics, including after rotation. Older
+// engines need an explicit height on both edits and changes of available width.
+const fitsContent = globalThis.CSS?.supports?.("field-sizing", "content");
+function fitWords(area) {
+  area.style.height = "0";
+  const height = area.scrollHeight;
+  area.style.height = height ? `${height + 2}px` : "";
+}
+
 function Words({ value, onInput, onBlur, label }) {
   const area = useRef(null);
-  useLayoutEffect(() => {
-    area.current.style.height = "0";
-    area.current.style.height = `${area.current.scrollHeight + 2}px`;
-  }, [value]);
+  useLayoutEffect(() => { if (!fitsContent) fitWords(area.current); }, [value]);
+  useEffect(() => {
+    if (fitsContent || !globalThis.ResizeObserver) return;
+    const node = area.current;
+    let width, frame;
+    const observer = new ResizeObserver(([entry]) => {
+      if (width === entry.contentRect.width) return;
+      width = entry.contentRect.width;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitWords(node));
+    });
+    observer.observe(node);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
   return html`<textarea ref=${area} rows="2" value=${value} aria-label=${label} spellcheck="false" onInput=${(event) => onInput(event.target.value)} onBlur=${onBlur}></textarea>`;
 }
 

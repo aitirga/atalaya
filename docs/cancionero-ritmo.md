@@ -74,6 +74,10 @@ El pulso se estima a partir de ataques, en ventanas de 10 ms. Se comparan pulsos
 
 ## Pruebas que se pueden repetir
 
+### Cambiar de vista en el móvil
+
+En **Taller de piano**, con cinco secciones y una ventana de 390 × 844 píxeles, Playwright repitió tres veces el recorrido **Ensayo → Letra → Acordes → Ensayo**. La mediana al abrir **Letra** pasó de 4 063 a 40 ms en WebKit y se mantuvo en 36 ms en Chromium. El tiempo incluye localizar y pulsar la pestaña y esperar a que aparezca la vista. Es una medición local con el móvil simulado. `just probar-ensayo` comprueba también que al girar la pantalla se siga viendo todo el texto y quepan los botones de cada sección.
+
 ### Coste de repetir un compás
 
 El reproductor reutiliza el audio de cada compás mientras coincidan su tempo, métrica, acordes y patrones. El volumen y el silencio siguen respondiendo al momento. El audio reutilizable ocupa como máximo 10 MiB por reproducción y se descarta al parar.

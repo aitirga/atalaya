@@ -204,6 +204,9 @@ a.sg-song:active { transform: scale(0.985); }
 /* ---- the editor ---- */
 .sub-page:has(.song-editor) > .sub-back { display: none; }
 .song-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; width: min(100%, 760px); justify-self: center; }
+/* The page already sets the editor width. Avoid measuring each nested grid from
+   the text of every section again when switching between Letra and Ensayo. */
+.song-editor, .se-body, .se-main, .se-paper, .se-words, .se-block { contain: inline-size; min-width: 0; }
 .song-editor.choosing { padding-bottom: 350px; }
 .se-head { display: flex; align-items: center; gap: 8px; }
 .se-head a.round { color: var(--text); }
@@ -321,9 +324,12 @@ a.sg-song:active { transform: scale(0.985); }
 .se-words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .se-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; }
 .se-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
-.se-block textarea { overflow: hidden; resize: none; font: 500 17px/1.6 Lora, Georgia, serif; }
-.se-block-foot { display: flex; gap: 6px; }
+.se-block textarea { field-sizing: content; overflow: hidden; resize: none; font: 500 17px/1.6 Lora, Georgia, serif; }
+.se-block-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .se-block-foot .round { width: 36px; height: 36px; }
+@media (max-width: 380px) {
+  .se-block-foot .btn.small { order: 1; width: 100%; justify-content: center; }
+}
 
 .se-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .se-photo { position: sticky; z-index: 15; top: calc(8px + env(safe-area-inset-top)); overflow: hidden; border-radius: 18px; background: var(--surface-solid); box-shadow: var(--shadow-pop); }
