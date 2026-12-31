@@ -57,6 +57,7 @@ from . import (
     bills,
     boost,
     checkup,
+    chess_tutor,
     cinema,
     creators,
     episodes,
@@ -433,6 +434,12 @@ def main() -> None:
     ai_usage.setup(app, assistant.usage)
     assistant.agents = demo_agents() if hub.mode == "demo" else Agents(agents_dir)
     agent_routes.setup(app, assistant.agents, assistant_routes._viewer, assistant_routes._same_origin)  # noqa: SLF001
+    # The reviews of Aijune's chess tutor, written with those plans (chess_tutor.py).
+    chess = webapps if webapps and chess_tutor.APP in webapps.names else None
+    tutor = chess_tutor.ChessTutor(assistant, chess.target if chess else None, agents_dir / "chess.json")
+    if chess:
+        chess.heard = tutor.heard
+    chess_tutor.setup(app, tutor, assistant_routes._viewer, assistant_routes._same_origin)  # noqa: SLF001
     # What to watch: the model recommends, public catalogs bring the facts (guide.py).
     if hub.mode != "demo":
         toolbox.guide = Guide(Catalog(tv_dir), assistant)

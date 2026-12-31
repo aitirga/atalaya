@@ -1694,7 +1694,7 @@ in ChatGPT's security settings).
 
 - **Which one answers**: Claude Opus 5.6 by default and, when it cannot,
   GPT-6.3-Astra; both can be changed, and each task (chat, esports, TV, music,
-  nutrition, papers, house) can have its own model or stay on the key. When no
+  nutrition, papers, chess, house) can have its own model or stay on the key. When no
   plan can answer, the key does, so nothing stops.
 - **Whose it is**: a plan answers what its owner asks, on a device Atalaya knows
   is theirs, and what Atalaya does by itself. What anybody else in the house
@@ -1705,6 +1705,11 @@ in ChatGPT's security settings).
 - **What it may do**: no shell and no files. It gets the web search when the task
   needs it and Atalaya's own tools for that question only.
 - Voice and Alexa always use the key: they cannot wait for a client to start.
+- **Aijune's chess tutor**: with Aijune among `public_webapps`, the same page
+  takes the key made there in Chess › Tutor › Your agent. Atalaya then writes the
+  reviews that player asks for, within a minute or so, with the plan of who
+  pasted the key and the tutor's own tools only: 30 a day at most and never with
+  the OpenAI key. «Chess reviews» chooses the model.
 - The sign-ins (`/data/agents`) are left out of Home Assistant's backups: after
   restoring one, connect the plans again.
 

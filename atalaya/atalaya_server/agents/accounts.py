@@ -41,6 +41,7 @@ TASKS: dict[str, tuple[str, ...]] = {
     "music": ("spotify", "music_routes", "songs."),
     "nutrition": ("nutrition",),
     "papers": ("bill", "expense", "gas"),
+    "chess": ("chess_tutor",),
     "house": (),  # everything else: the shopping list, the checkup, the notices
 }
 # Whose request is being answered: a function that says it, or None when Atalaya works by itself.

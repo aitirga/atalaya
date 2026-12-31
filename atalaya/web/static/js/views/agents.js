@@ -101,6 +101,61 @@ function Plan({ client, send, busy }) {
   </div>`;
 }
 
+/** Aijune's chess tutor: its key lets the owner's plan write the reviews a player asks for there (chess_tutor.py). */
+function ChessTutor() {
+  const [data, setData] = useState(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState("");
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    const load = () => getJson("api/chess-tutor").then((found) => alive.current && setData(found), () => { /* the last one stays */ });
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
+  if (!data?.here) return null;
+  const send = async (method, body) => {
+    setBusy(true);
+    setWrong("");
+    try {
+      const found = await post("api/chess-tutor", body || {}, method);
+      if (alive.current) {
+        setData(found);
+        setKey("");
+      }
+    } catch (error) {
+      if (alive.current) setWrong(t({ "invalid key": "ag.chess.invalid", "no plan": "ag.chess.noplan" }[error.message] || "ag.chess.down"));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const submit = (event) => {
+    event.preventDefault();
+    send("PUT", { key: key.trim() });
+  };
+  const on = data.connected && !data.refused;
+  return html`<div class="ag-plan ag-chess">
+    <div class="ag-row">
+      <span class=${`dot ${on ? "ok" : ""}`}></span>
+      <span class="grow"><b>${t("ag.chess")}</b><small class="muted" role="status">${on ? (data.last ? t("ag.chess.last", { time: when(data.last) }) : t("ag.ready")) : t(data.refused ? "ag.chess.refused" : "ag.signed_out")}</small></span>
+      ${data.connected && html`<button type="button" class="btn small quiet" disabled=${busy} onClick=${() => send("DELETE")}>${t("ag.leave")}</button>`}
+    </div>
+    ${!on && html`<form class="ag-login" onSubmit=${submit}>
+      <p class="muted">${t("ag.chess.about")}</p>
+      <div class="ag-row">
+        <input class="search" type="password" autocomplete="off" autocapitalize="off" spellcheck=${false} aria-label=${t("ag.chess.key")} placeholder=${t("ag.chess.key")} value=${key} onInput=${(event) => setKey(event.target.value)} />
+        <button type="submit" class="btn small" disabled=${busy || !key.trim()}>${t("ag.connect")}</button>
+      </div>
+    </form>`}
+    ${wrong && html`<p class="ag-warn" role="alert">${wrong}</p>`}
+  </div>`;
+}
+
 export function AgentSettings() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -155,6 +210,7 @@ export function AgentSettings() {
           hint=${data.last[task] && t("ag.last", { name: choiceName(data.last[task].choice, clients), time: when(data.last[task].at) })}
           value=${value} clients=${clients} disabled=${busy} onChange=${(choice) => choose({ tasks: { [task]: choice } })} />`)}
       </details>
-      <small class="muted">${t("ag.note")}</small>`}
+      <small class="muted">${t("ag.note")}</small>
+      <${ChessTutor} />`}
   </div>`;
 }

@@ -33,6 +33,8 @@ class WebApps:
         self.read = read
         self.locks = {name: asyncio.Lock() for name in self.names}
         self.targets: dict[str, tuple[float, URL]] = {}
+        # Told the app, method and path of each change an app accepted, never what it carried.
+        self.heard: Callable[[str, str, str], None] | None = None
 
     async def target(self, name: str) -> URL:
         # Resolve the current container, including after a Supervisor restart. Group the
@@ -103,6 +105,8 @@ class WebApps:
             ):
                 if 300 <= r.status < 400:
                     return web.Response(status=502)
+                if self.heard and r.status < 300 and request.method not in {"GET", "HEAD"}:
+                    self.heard(name, request.method, path)
                 return web.Response(
                     status=r.status,
                     body=await r.read(),
