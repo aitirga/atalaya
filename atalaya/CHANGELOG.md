@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.214
+
+- Cancionero: buscar canciones nuevas por el título o la letra y elegir la versión, y el directo sube contigo cuando repites versos o haces un bis
+
 ## 0.10.213
 
 - Cancionero: la hoja se edita en su sitio (mantén pulsado para Acorde, Letra o Bis), los estribillos iguales cambian a la vez, los acordes entran tocándolos en el piano, y en Ensayo el piano lleva la hoja y la banda
