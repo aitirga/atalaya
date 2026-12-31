@@ -736,7 +736,8 @@ function Strip({ photo, box: [, left, top, right, bottom] }) {
 }
 
 /** What can be done with the chord chosen, or put over the letter chosen: always one or two taps. */
-const KIND_NAMES = { "": "Mayor", m7b5: "ø", "7alt": "alt" };
+const KIND_NAMES = { "": "Mayor", dim: "°", m7b5: "ø", "7alt": "alt" };
+const KIND_SAID = { dim: "Disminuido", m7b5: "Semidisminuido" };
 /** "Las 4 estrofas", or which ones when they are not all. */
 const spreadName = (song, s, reach) => { // `reach` are the others
   const { kind } = song.sections[s];
@@ -909,7 +910,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
       ? html`<div class="se-keys"><input ref=${field} value=${typed} maxlength=${line.text ? 24 : 160} placeholder=${line.text ? (notation === "latin" ? "Do7b9/Mi" : "C7b9/E") : notation === "latin" ? "Do Sol La- Fa" : "C G Am F"} aria-label=${line.text ? "Escribe el acorde" : "Escribe uno o varios acordes"} autocapitalize="off" autocorrect="off" spellcheck="false"
           onInput=${(event) => setTyped(event.target.value)} onBlur=${write} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} /></div>`
       : pane === "kind" ? html`<div class="se-keys grid" role="group" aria-label="Tipo">
-          ${KINDS_OF_CHORD.map((kind) => html`<button type="button" key=${kind || "major"} disabled=${!parts} aria-pressed=${String(!!parts && pressedKinds(parts.quality).includes(kind))} onClick=${() => build({ quality: pressKind(parts.quality, kind) })}>${KIND_NAMES[kind] ?? showChord(`C${kind}`).slice(1)}</button>`)}</div>`
+          ${KINDS_OF_CHORD.map((kind) => html`<button type="button" key=${kind || "major"} aria-label=${KIND_SAID[kind]} title=${KIND_SAID[kind]} disabled=${!parts} aria-pressed=${String(!!parts && pressedKinds(parts.quality).includes(kind))} onClick=${() => build({ quality: pressKind(parts.quality, kind) })}>${KIND_NAMES[kind] ?? showChord(`C${kind}`).slice(1)}</button>`)}</div>`
       : pane === "more" ? html`<div class="se-keys grid" role="group" aria-label="Tensiones">
           ${TENSIONS.map((one) => html`<button type="button" key=${one} disabled=${!parts} aria-pressed=${String(!!made && made.tensions.includes(one))} onClick=${() => build({ quality: toggleTension(parts.quality, one) })}>${one.replace("b", "♭").replace("#", "♯")}</button>`)}
           <button type="button" disabled=${!parts} aria-pressed=${String(!!made?.added)} onClick=${() => build({ quality: made?.added ? made.base : made?.base === "m" ? "m(add9)" : "add9" })}>add9</button></div>`

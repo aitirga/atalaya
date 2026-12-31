@@ -30,7 +30,7 @@ def test_a_chord_wider_than_the_last_word_stays_on_the_paper(layout):
     line = " ".join(["[C]kantatzen"] * 5) + " [Bm7b5]a"
     panels, _ = pdf.book_panels([song("\n".join([line] * 6))], book(layout, notation="latin"))
     assert not [words for ops in panels for words in past(ops, layout)]
-    assert sum(op[6] == "Sim7b5" for ops in panels for op in written(ops, "chord")) == 6
+    assert sum(op[6] == "Siø" for ops in panels for op in written(ops, "chord")) == 6
 
 
 def test_a_long_song_uses_its_pages_and_says_which_it_is():

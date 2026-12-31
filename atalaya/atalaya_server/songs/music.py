@@ -153,9 +153,10 @@ def respell(song: dict[str, Any]) -> None:
                 chord.update({name: shift_chord(chord[name], 0) for name in ("name", "alt", "or") if chord.get(name)})
 
 
-def _delta(quality: str) -> str:
-    """maj7 as a pianist writes it: Δ, mΔ, Δ9."""
-    return re.sub(r"maj(?=\d)", "Δ", re.sub(r"\(maj7\)|maj7", "Δ", quality))
+def _signs(quality: str) -> str:
+    """The kind of a chord as a pianist writes it: Δ, mΔ, Δ9, ø for the half-diminished, ° and °7."""
+    quality = re.sub(r"maj(?=\d)", "Δ", re.sub(r"\(maj7\)|maj7", "Δ", quality))
+    return quality.replace("m7b5", "ø").replace("dim", "°")
 
 
 def show_chord(name: str, notation: str = "english", steps: int = 0) -> str:
@@ -165,8 +166,8 @@ def show_chord(name: str, notation: str = "english", steps: int = 0) -> str:
     if not match:
         return name
     names = _TO_LATIN if notation == "latin" else {letter: letter for letter in _STEPS}
-    bass = f"/{names[match[4]]}{match[5]}{_delta(match[6])}" if match[4] else ""
-    return names[match[1]] + match[2] + _delta(match[3]) + bass
+    bass = f"/{names[match[4]]}{match[5]}{_signs(match[6])}" if match[4] else ""
+    return names[match[1]] + match[2] + _signs(match[3]) + bass
 
 
 def chord_label(chord: dict[str, Any], notation: str = "english", mine: bool = False) -> str:

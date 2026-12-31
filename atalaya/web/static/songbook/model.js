@@ -131,15 +131,16 @@ export function shiftChord(name, steps) {
   return moved(match[1] + match[2]) + match[3] + (match[4] ? `/${moved(match[4] + match[5])}${match[6]}` : "");
 }
 
-const delta = (quality) => quality.replace(/\(maj7\)|maj7/g, "Δ").replace(/maj(?=\d)/g, "Δ"); // Δ, mΔ, Δ9
+/** The kind of a chord with the signs a pianist writes: Δ, mΔ, Δ9, ø for the half-diminished, ° and °7. */
+export const signs = (quality) => quality.replace(/\(maj7\)|maj7/g, "Δ").replace(/maj(?=\d)/g, "Δ").replace("m7b5", "ø").replace("dim", "°");
 
-/** The chord as it is read: "Cmaj7" is "CΔ", or "DoΔ" for who reads Do Re Mi. */
+/** The chord as it is read: "Cmaj7" is "CΔ" and "Bm7b5" is "Bø", or "DoΔ" and "Siø" for who reads Do Re Mi. */
 export function showChord(name, notation = "english", steps = 0) {
   const shifted = shiftChord(name, steps);
   const match = known(shifted);
   if (!match) return shifted;
   const said = (letter) => (notation === "latin" ? LATIN[letter] : letter);
-  return said(match[1]) + match[2] + delta(match[3]) + (match[4] ? `/${said(match[4])}${match[5]}${delta(match[6])}` : "");
+  return said(match[1]) + match[2] + signs(match[3]) + (match[4] ? `/${said(match[4])}${match[5]}${signs(match[6])}` : "");
 }
 
 /** What is written over the letter; in the player's own version, with the other chord that can go there. */
