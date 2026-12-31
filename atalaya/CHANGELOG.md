@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.209
+
+- En el Cancionero, el acompañamiento en directo empieza apagado y recuerda tu elección por canción. Ensayo incorpora 16 estilos con escucha previa, variaciones, bajo de enlace, swing y remates. En directo puedes cambiar de ritmo y ajustar la mezcla sin modificar el ensayo guardado.
+
 ## 0.10.208
 
 - El Cancionero reúne letra, acordes y ensayo en una sola hoja. Mantén pulsada una palabra para corregirla o arrastra un acorde para moverlo. Ensayo y directo comparten atril, volumen de escucha hasta el 600 % y mezclador flotante por instrumento. La mezcla de directo es temporal.
