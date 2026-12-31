@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.215
+
+- Cancionero: en Editar, acordes o letra, una cosa cada vez; Intro abre otra línea; nombres de pianista (DO#, MIB, FA#, LAB, SIB); flechas o deslizar para cambiar de canción; canciones repetidas
+
 ## 0.10.214
 
 - Cancionero: buscar canciones nuevas por el título o la letra y elegir la versión, y el directo sube contigo cuando repites versos o haces un bis
