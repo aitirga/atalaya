@@ -2,7 +2,7 @@
 
 En **Casa → Tools → Cancionero**, abre una canción y elige **Ensayo** para montar una base por partes. **Ritmo** sigue disponible en **Acordes** para probar un bucle corto.
 
-Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de piano](http://127.0.0.1:18218/#/casa/tools/canciones/e05a70000001/ensayo). La demo arranca con cinco partes y trece compases a 96 BPM. Prueba **Inversiones** en bucle y después **Canción** para escuchar los cambios de instrumentación. El servidor solo escucha en este ordenador y guarda las ediciones en memoria hasta que lo paras. El navegador puede conservar tu borrador entre sesiones.
+Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de piano](http://127.0.0.1:18218/#/casa/tools/canciones/e05a70000001/ensayo). La primera sesión empieza con cinco partes y trece compases a 96 BPM. Prueba **Inversiones** en bucle y después **Canción** para escuchar los cambios de instrumentación. El servidor solo escucha en este ordenador y conserva el arreglo de Taller de piano en `~/.local/share/atalaya/ensayo-preview/18218.json`. El resto de la demo se reinicia al pararla. Para probar el ejercicio inicial sin tocar tu arreglo, ejecuta `just ensayo-temporal` y usa el enlace del puerto 18220.
 
 ## Montar un ensayo
 
@@ -11,7 +11,18 @@ Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de p
 3. **Añade una variación.** Pulsa **Variación** para copiar la parte y editarla por separado. Usa las flechas para cambiar el orden y **Añadir parte** para crear una en blanco detrás de la elegida. Caben 48 partes, 64 compases por parte y 512 en total. El tempo y el compás son comunes a toda la canción.
 4. **Toca encima.** Elige **En bucle** para repetir la parte, **Desde aquí** para seguir hasta el final o **Canción** para empezar por la primera. La franja roja queda a la vista al desplazarte y muestra el acorde que suena, el siguiente y los pulsos del compás. Cuando hay varios acordes en un compás, la indicación cambia también entre pulsos. Puedes dividir una parte al acabar el compás que marca el reproductor. En bucle también puedes fijar la duración según los compases que has tocado. Ambas operaciones paran la reproducción y se pueden deshacer.
 5. **Mezcla.** Pulsa los nombres para añadir o silenciar batería, bajo, guitarra, cuerdas y fondo sostenido. Al lado de cada volumen hay una rejilla para cambiar los ataques y acentos. La guitarra admite rasgueo o arpegio. El volumen y el silencio cambian al instante. Los demás retoques del patrón entran en el siguiente compás que aún no se haya preparado.
-6. **Guarda o exporta.** Mientras editas, el navegador conserva un borrador local si dispone de almacenamiento. **Guardar** escribe la edición en Atalaya y avisa si otro dispositivo la ha cambiado. Al abrir la guardada puedes recuperar el borrador con **Deshacer**. La demo conserva lo que guardes en el servidor hasta que se reinicie. El arreglo es independiente de la hoja, el PDF y el QR. Si actualizas los acordes de la hoja, puedes volver a importarlos desde **Opciones del arreglo**. **WAV** exporta la canción completa con los volúmenes de cada pista, sin cuenta de entrada, volumen de escucha ni grabación del intérprete.
+6. **Vuelve a tu ensayo.** Al tocar por primera vez, Atalaya guarda el arreglo de esa canción aunque hayas aceptado la propuesta inicial tal cual. Al editar, espera una pausa breve para guardar todos los cambios juntos. **Guardado** confirma que la edición está en Atalaya. **Guardar** permite adelantar el guardado. Para probar cambios solo en este navegador, desactiva **Guardar automáticamente en Atalaya** en **Opciones del arreglo**. Abrir la canción, escuchar propuestas A/B o tocar notas en el panel MIDI sin aceptarlas deja intacto el arreglo.
+7. **Exporta la mezcla.** **WAV** incluye toda la canción con los volúmenes de cada pista, sin cuenta de entrada, volumen de escucha ni grabación del intérprete. El arreglo es independiente de la hoja, el PDF y el QR. Si actualizas los acordes de la hoja, puedes volver a importarlos desde **Opciones del arreglo**.
+
+## Repetir un pasaje y ganar velocidad
+
+En **Inversiones**, elige **En bucle → Ajustar bucle**. Selecciona los compases **2** y **3** en **Desde** y **Hasta**. Para practicar un solo compás, pon el mismo número en ambos controles. Los compases del pasaje quedan marcados en azul. En la franja roja puedes ver el acorde que sonará al volver al principio del pasaje.
+
+Activa **Subir el tempo en cada vuelta**. En el ejercicio de 96 BPM, elige 80 BPM para empezar y +4 BPM por vuelta. La entrada irá a 80 y tocarás a 80, 84, 88, 92 y 96 BPM. El bucle seguirá a 96. Si pulsas **Parar** y vuelves a tocar, empezarás de nuevo a 80. La franja roja muestra la vuelta y el tempo que suena en ese momento.
+
+El navegador recuerda la última parte, el modo de reproducción y los ajustes de práctica de cada canción. Al cambiar de parte o de número de compases, el bucle vuelve a abarcar la parte entera. **Restablecer** también elimina la subida de tempo. **Desde aquí** y **Canción** reproducen el arreglo a su tempo habitual. Estos ajustes de práctica quedan fuera del WAV y de la edición compartida en Atalaya.
+
+Si **Tocar** está desactivado, comprueba los compases elegidos. Un pasaje en blanco necesita una pista de batería activa con algún golpe y volumen. Si el indicador avanza pero el volumen de escucha está a cero, puedes seguir con la guía visual o pulsar **Subir al 30 %**. El control de escucha es independiente del volumen de las pistas del WAV.
 
 ## Generar acompañamientos
 
@@ -35,7 +46,9 @@ La lectura se detiene al cerrar el panel o cambiar de aplicación. Si pierdes la
 
 Abre el ensayo con conexión una vez para que el navegador pueda guardar la aplicación y conserva el enlace que acaba en `/ensayo`. Si el almacenamiento está disponible, los borradores locales se pueden reabrir desde ese enlace incluso después de cerrar la pestaña. También se puede recargar el último arreglo guardado en esa misma pestaña. Esta copia contiene el arreglo y los datos mínimos para identificarlo, sin la letra ni las fotos.
 
-Sin conexión puedes modificar compases y pistas, probar el generador local, tocar y exportar el WAV. Cuando recuperas la red, Atalaya comprueba la revisión sin cortar el sonido. Si hay cambios en otro dispositivo, revisa ambas ediciones antes de guardar. **Conservar mi borrador** requiere otro toque en **Guardar** para sustituir la edición del servidor. Si una actualización de la aplicación llega durante el ensayo, se aplica al salir del editor cuando sea seguro.
+Sin conexión puedes modificar compases y pistas, probar el generador local, tocar y exportar el WAV. Si el navegador dispone de almacenamiento, cada edición deja un borrador local. Con el guardado automático activo, al recuperar la red se sincronizan los cambios pendientes sin cortar el sonido. Si cerraste la aplicación, vuelve a abrir el Cancionero.
+
+Si hay cambios en otro dispositivo, Atalaya pausa el guardado automático. **Abrir la guardada** trae la edición de Atalaya y **Deshacer** recupera tu borrador. **Conservar mi borrador** mantiene tus cambios a la vista. Para sustituir la edición de Atalaya por el borrador, pulsa **Guardar**. Si llega una actualización de la aplicación durante el ensayo, se aplica al salir del editor cuando sea seguro.
 
 ## Un bucle rápido
 
@@ -60,6 +73,14 @@ El navegador necesita HTTPS o localhost. **Detectar** se detiene al encontrar un
 El pulso se estima a partir de ataques, en ventanas de 10 ms. Se comparan pulsos de 45 a 200 BPM según cuántos ataques encajan y cuántos pulsos tienen una nota. El seguimiento de la letra estima la posición por separado. Aprovecha los cambios de acorde, considera entradas a mitad de estrofa, descarta ruido sin tono y corrige el retardo de la ventana de análisis. El filtrado no garantiza que desaparezca todo el sonido de los altavoces. Para corregir estrofas idénticas o un salto, toca la línea donde estás.
 
 ## Pruebas que se pueden repetir
+
+### Coste de repetir un compás
+
+El reproductor reutiliza el audio de cada compás mientras coincidan su tempo, métrica, acordes y patrones. El volumen y el silencio siguen respondiendo al momento. El audio reutilizable ocupa como máximo 10 MiB por reproducción y se descarta al parar.
+
+En una prueba local de Chromium y WebKit se repitieron diez veces los cuatro compases de **Inversiones**, a 96 BPM y con cinco pistas. Antes se creaban 200 bloques de audio. Ahora bastan 15 porque hay tres compases distintos. Son 3,6 MB de muestras creadas en total frente a 48 MB, un 92,5 % menos. La medida suma las muestras creadas durante toda la prueba. No se midieron la memoria máxima del navegador ni la latencia del altavoz.
+
+### Seguimiento de la hoja
 
 Ejecuta `just check-cancionero` y `just medir-atril` desde el proyecto. La segunda orden necesita FFmpeg y usa las muestras locales de piano. Cada fila es un ensayo simulado con una línea por acorde, cuatro pulsos por línea y ruido reproducible. Se muestrea la posición diez veces por segundo. `linePct` cuenta aciertos en la línea exacta, `nearPct` cuenta errores de menos de una línea y `meanError` da el error absoluto medio en unidades de la hoja. Se incluye el tiempo que tarda en ubicarse. `heard` indica el tempo estimado al final o `fixed` si la batería marca el pulso.
 

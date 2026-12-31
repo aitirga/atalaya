@@ -1492,18 +1492,24 @@ print or to follow on a phone.
   after pairing it in system settings. This choice also applies to «Ensayo».
 - **Rehearsal**. Open «Ensayo» in the editor. Set bars, chords, instrument levels and patterns
   for each section, duplicate a variation, or split a section as it plays. Loop a section or play
-  through the arrangement. «Generar» offers two new rhythmic patterns for the chosen layers.
+  through the arrangement. Under «Ajustar bucle», select the first and last bar and optionally
+  raise the tempo each time around until you reach the song's tempo. The browser remembers
+  your last section, playback mode and loop per song. «Generar» offers two new rhythmic patterns for the chosen layers.
   The local generator works in the demo. When enabled in the house, the assistant also accepts
   a style description. Only timing, layer choices, section type and that description go to it.
   The browser synthesizes drums, bass, guitar, strings and a sustained pad over your chords.
-  Compare the two takes, save the arrangement separately from the shared book, or export
-  the mix as a WAV. Reopen an edited draft offline using the same rehearsal link after the
-  browser has cached the app. Atalaya checks for conflicting saves when the connection returns.
+  Atalaya saves the arrangement on first playback or after you edit it. Previewing a take
+  leaves it unchanged until you apply the take. Turn automatic saving off under «Opciones
+  del arreglo» for manual saves. The WAV includes the whole arrangement at its original tempo.
+  Reopen an edited draft offline using the same rehearsal link after the browser has cached
+  the app. Pending changes sync on reconnection. A conflicting change pauses automatic saving
+  until you choose which version to keep and explicitly confirm any replacement.
 - **Piano MIDI**. On a [compatible browser](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess),
   open this panel in «Ensayo» to choose an input. Release each chord to add a bar to a draft
   variation, or mark the beat to set the tempo and optionally copy your accents to the hi-hat.
   The input is local, independent of the selected speaker and active only while the panel is visible.
-  Run `just ensayo-preview` for a local exercise. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
+  Run `just ensayo-preview` to resume the local exercise. Only its arrangement survives a server
+  restart. Use `just ensayo-temporal` to try a fresh copy. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
