@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
-from atalaya_server import songs
+from atalaya_server import __version__, checkup, songs
 from atalaya_server.ai import Assistant
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
@@ -27,6 +27,7 @@ PARTS = [
 def preview(folder: Path) -> web.Application:
     hub = DemoHub()
     app = create_app(hub, static_dir=WEB, language="es")
+    checkup.setup(app, checkup.Checkup(hub, None, lambda: {"zigbee": None, "robots": None, "atalaya": __version__}))
     assistant = Assistant(Toolbox(hub), None)
     store = songs.setup(app, folder, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB, demo=True)
     sections, parts = [], []
