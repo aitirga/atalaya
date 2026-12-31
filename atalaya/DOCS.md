@@ -1489,7 +1489,9 @@ print or to follow on a phone.
   goes on from song to song until it is stopped. It looks at how the chords follow one another, not at each one:
   the tone may be any (the piano's transpose button too), and so may the pace. It is right about the area, not
   the exact word. Verses with the same chords cannot be told apart, so if one is left out or sung twice, or
-  it says that it does not know, touch the line being played or move the song there. A song changed while it is
+  it says that it does not know, touch the line being played or move the song there. With the piano's own keys
+  it also counts when they are struck, and takes tensions, other basses and chords of passing for what they are.
+  At the end of a part it shows the next one a little early rather than late. A song changed while it is
   followed goes on from the same place, with what has been learnt of how it is played. The microphone needs HTTPS; the
   sound is looked at on the device (`songs-ear.js`), and neither kept nor sent. A song without chords, or with
   fewer than six or only one that repeats, does not have the button.
