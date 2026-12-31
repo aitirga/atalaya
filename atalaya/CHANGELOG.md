@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.218
+
+- Cancionero: los móviles siguen solos la parte que se canta, el agente busca acordes por toda la web y cada canción puede tener su dibujo
+
 ## 0.10.217
 
 - Cancionero: el seguidor pasa antes a la parte siguiente y entiende acordes con tensiones, otros bajos y acordes de paso
