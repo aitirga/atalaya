@@ -5,10 +5,13 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Portal, Sheet } from "../sheet.js";
 import { KINDS, TRACKS, brief, cleanName, localChoices, parseBar, proposal, resizeBars } from "../songs-arrangement.js";
-import { audible, playBand } from "../songs-band.js";
+import { audible } from "../songs-band.js";
+import { MIN_BPM, MAX_BPM, tapTempo } from "../songs-pulse.js";
 import { DRUMS, PATTERNS, division, editHit } from "../songs-rhythm.js";
-import { BASSES, styleOf, stylesFor } from "../songs-styles.js";
+import { BASSES, samePattern, styleOf, stylesFor } from "../songs-styles.js";
 import { toast } from "../store.js";
+import { AuditionCue, useAudition } from "./song-audition.js";
+import { useBases } from "./song-bases.js";
 import { MutedMonitor, Output } from "./song-output.js";
 import { BassPicker } from "./song-styles.js";
 import { songsApi } from "./songs.js";
@@ -125,6 +128,7 @@ export function Mixer({ part, meter, patch, generate, measuring, compact = false
       </select>`}
     </div>
     ${editing === 0 && html`<label class="sr-check"><input type="checkbox" checked=${!!part.fills} onChange=${() => patch({ fills: !part.fills })} />Remates de batería</label>`}
+    ${editing === 0 && html`<label class="sr-check"><input type="checkbox" checked=${!!part.vary} onChange=${() => patch({ vary: !part.vary })} />Variar batería, bajo y guitarra en los compases pares</label>`}
     ${editing === 1 && html`<${BassPicker} value=${part.bass} change=${(bass) => patch({ bass })} />`}
     <div class="sr-grid" style=${{ "--steps": part.rows[0].length }}>
       <span></span>${[...part.rows[0]].map((_, i) => html`<b>${i % steps ? "·" : 1 + i / steps}</b>`)}
@@ -155,30 +159,114 @@ export function Mixer({ part, meter, patch, generate, measuring, compact = false
   </section>`;
 }
 
+function MixerTempo({ bpm, patch, locked, current }) {
+  const taps = useRef([]), timeout = useRef();
+  const [hint, show] = useState("");
+  useEffect(() => () => clearTimeout(timeout.current), []);
+  const tap = () => {
+    const value = tapTempo(taps.current, performance.now() / 1000);
+    if (value) patch({ bpm: value });
+    show(value ? "Marcado" : taps.current.length < 3 ? `${taps.current.length} de 3` : "Sigue…");
+    clearTimeout(timeout.current);
+    timeout.current = setTimeout(() => show(""), 1600);
+  };
+  const step = (by) => {
+    taps.current = [];
+    show("");
+    patch({ bpm: bpm + by });
+  };
+  return html`<div class="sa-tempo-pad" role="group" aria-label="Tempo de toda la canción">
+    <button class="btn small" type="button" aria-label="Un BPM menos" disabled=${locked || bpm <= MIN_BPM} onClick=${() => step(-1)}>−</button>
+    <output>${current && current !== bpm ? `${current} → ` : ""}${bpm} BPM</output>
+    <button class="btn small" type="button" aria-label="Un BPM más" disabled=${locked || bpm >= MAX_BPM} onClick=${() => step(1)}>+</button>
+    <button type="button" class="btn small" aria-label="Marcar tempo" title="Marca al menos tres pulsos" disabled=${locked} onClick=${tap}>
+      <${Icon} name="pulse" />${hint || "Marcar"}</button>
+  </div>`;
+}
+
 // A non-modal mixer leaves the transport and the sheet usable. Its position is
 // clamped again when rotating the iPad or changing the size of the stage.
-export function FloatingMixer({ part, meter, patch, trigger, dismiss, reset, disableBacking, band }) {
-  const box = useRef(null), grip = useRef(null);
+export function FloatingMixer({ plan, section, locked, mix, trigger, dismiss, reset, disableBacking, band }) {
+  const box = useRef(null), grip = useRef(null), moved = useRef(false);
+  // A fader belongs to the part under the finger when the gesture starts.
+  // The transport can cross into the next part before the finger lifts.
+  const [drag, setDrag] = useState(null);
+  const { meter, bpm, parts } = plan;
+  const held = drag ? parts.findIndex((one) => one.id === drag.part) : -1;
+  const at = held < 0 ? section : held;
+  const part = parts[at];
+  const patch = (edits, stroke, everywhere) => mix(at, edits, stroke, everywhere);
+  useLayoutEffect(() => {
+    if (!drag) return;
+    const release = (e) => {
+      if (e.pointerId == null || e.pointerId === drag.pointer) setDrag(null);
+    };
+    const events = ["pointerup", "pointercancel", "blur", "pagehide"];
+    for (const name of events) window.addEventListener(name, release);
+    return () => { for (const name of events) window.removeEventListener(name, release); };
+  }, [drag]);
+  const hold = (e) => {
+    if (!e.button && e.isPrimary && e.target.matches('.sa-strip input[type="range"]')) {
+      setDrag({ part: part.id, pointer: e.pointerId });
+    }
+  };
   const [all, setAll] = useState(false);
-  const place = (x, y) => {
+  const bases = useBases().filter((base) => base.meter === meter);
+  const [last, remember] = useState(null);
+  const matches = (base) => samePattern(base.pattern, part);
+  const base = bases.find((item) => item.name === last && matches(item)) ?? (!styleOf(part, meter) && bases.find(matches));
+  const pick = (event) => {
+    const value = event.target.value;
+    const item = bases.find((one) => `base/${one.name}` === value);
+    remember(item?.name);
+    patch(item ? { base: item } : { style: value }, null, all);
+  };
+  const place = (x, y, protect = false) => {
     const el = box.current;
-    el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, x))}px`;
-    el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, y))}px`;
+    const { width: w, height: h } = el.getBoundingClientRect();
+    x = Math.max(8, Math.min(innerWidth - w - 8, x));
+    y = Math.max(8, Math.min(innerHeight - h - 8, y));
+    if (protect) {
+      const play = trigger.current.closest(".sa-transport").querySelector(".sa-play").getBoundingClientRect();
+      if (x + w > play.left && x < play.right && y + h > play.top && y < play.bottom) {
+        if (play.bottom + h + 16 <= innerHeight) y = play.bottom + 8;
+        else if (play.left >= w + 16) x = Math.max(8, trigger.current.getBoundingClientRect().left - w - 8);
+        else if (play.top >= h + 16) y = play.top - h - 8;
+      }
+    }
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
   };
   useLayoutEffect(() => {
     const transport = trigger.current.closest(".sa-transport");
     // On a landscape tablet, scroll the mixer before covering Play or Stop.
     const fitHeight = () => {
       const top = transport.getBoundingClientRect().bottom + 8;
-      box.current.style.setProperty("--room", `${Math.max(230, innerHeight - top - 8)}px`);
+      let room = innerHeight - top - 8;
+      if (room < 230) {
+        const play = transport.querySelector(".sa-play").getBoundingClientRect();
+        room = play.left >= box.current.offsetWidth + 16 ? innerHeight - 16 :
+          Math.max(136, play.top - 16, innerHeight - play.bottom - 16);
+      }
+      box.current.style.setProperty("--room", `${Math.floor(room)}px`);
       return top;
     };
-    const top = fitHeight();
-    place(innerWidth - box.current.offsetWidth - 18, top);
-    const fit = () => place(box.current.offsetLeft, box.current.offsetTop);
-    const resize = () => { fitHeight(); fit(); };
-    const watch = new ResizeObserver(fit);
+    // Rotation may move the existing desk into the scrolling phone page.
+    // Measure after that move and avoid resizing a box in its own observer.
+    let frame;
+    const fit = () => {
+      frame = null;
+      if (!box.current?.isConnected || !transport.clientWidth) return;
+      const top = fitHeight();
+      if (moved.current) place(box.current.offsetLeft, box.current.offsetTop, true);
+      else place(innerWidth - box.current.offsetWidth - 18, top, true);
+    };
+    const schedule = () => { frame ??= requestAnimationFrame(fit); };
+    const scroll = (e) => { if (e.target.contains?.(transport)) schedule(); };
+    fit();
+    const watch = new ResizeObserver(schedule);
     watch.observe(box.current);
+    watch.observe(transport);
     const close = (e) => {
       if (e.key !== "Escape" || document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
@@ -187,11 +275,14 @@ export function FloatingMixer({ part, meter, patch, trigger, dismiss, reset, dis
       trigger.current.focus({ preventScroll: true });
     };
     addEventListener("keydown", close, true);
-    addEventListener("resize", resize);
+    addEventListener("resize", schedule);
+    addEventListener("scroll", scroll, true);
     return () => {
       watch.disconnect();
+      cancelAnimationFrame(frame);
       removeEventListener("keydown", close, true);
-      removeEventListener("resize", resize);
+      removeEventListener("resize", schedule);
+      removeEventListener("scroll", scroll, true);
     };
   }, []);
   const grab = (event) => {
@@ -200,41 +291,56 @@ export function FloatingMixer({ part, meter, patch, trigger, dismiss, reset, dis
     grip.current = { x: event.clientX - box.current.offsetLeft, y: event.clientY - box.current.offsetTop };
   };
   const move = (event) => {
-    if (grip.current && event.currentTarget.hasPointerCapture(event.pointerId)) place(event.clientX - grip.current.x, event.clientY - grip.current.y);
+    if (grip.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+      moved.current = true;
+      place(event.clientX - grip.current.x, event.clientY - grip.current.y);
+    }
   };
-  return html`<aside class="sa-floating" ref=${box} aria-label="Mezclador de instrumentos">
+  const drop = () => {
+    if (!grip.current) return;
+    grip.current = null;
+    if (box.current) place(box.current.offsetLeft, box.current.offsetTop, true);
+  };
+  const pending = band.cursor && !locked && at === section && (band.cursor.bpm !== bpm || !samePattern(band.cursor.pattern, part));
+  return html`<aside class="sa-floating" ref=${box} aria-label="Mezclador de instrumentos" onPointerDown=${hold}>
     <div class="sa-grab">
       <button type="button" aria-label="Mover mezclador" onPointerDown=${grab} onPointerMove=${move}
-        onLostPointerCapture=${() => { grip.current = null; }}
+        onPointerUp=${drop} onPointerCancel=${drop} onlostpointercapture=${drop}
         onKeyDown=${(e) => {
           const by = { ArrowRight: [24, 0], ArrowLeft: [-24, 0], ArrowDown: [0, 24], ArrowUp: [0, -24] }[e.key];
           if (!by) return;
+          moved.current = true;
           e.preventDefault();
           e.stopPropagation();
-          place(box.current.offsetLeft + by[0], box.current.offsetTop + by[1]);
+          place(box.current.offsetLeft + by[0], box.current.offsetTop + by[1], true);
         }}><${Icon} name="grip" /><span>Mezcla · ${part.name}</span></button>
       <button type="button" class="round" aria-label="Cerrar mezclador" onClick=${dismiss}><${Icon} name="x" /></button>
     </div>
-    ${reset && html`<label class="sr-check"><input type="checkbox" checked=${all} onChange=${(e) => setAll(e.target.checked)} />Aplicar cambios a toda la canción</label>`}
-    ${reset && html`<label class="sa-style-select">Estilo
-      <select aria-label="Estilo en directo" value=${styleOf(part, meter)?.id || ""}
-        onChange=${(e) => patch({ style: e.target.value }, null, all)}>
-        <option value="" disabled>Del ensayo</option>
+    <${MixerTempo} bpm=${bpm} current=${band.cursor?.bpm} locked=${locked} patch=${patch} />
+    <label class="sr-check"><input type="checkbox" checked=${all} onChange=${(e) => setAll(e.target.checked)} />Aplicar cambios a toda la canción</label>
+    <label class="sa-style-select">
+      <span>Estilo${pending && html`<small class="sa-mix-pending" role="status" title="El cambio entra a compás">A compás</small>`}</span>
+      <select aria-label=${reset ? "Estilo en directo" : "Estilo de ensayo"} onChange=${pick}
+        value=${base ? `base/${base.name}` : styleOf(part, meter)?.id || ""}>
+        <option value="" disabled>${reset ? "Del ensayo" : "Personalizado"}</option>
+        ${bases.length > 0 && html`<optgroup label="Mis bases · solo patrón">
+          ${bases.map((item) => html`<option value=${`base/${item.name}`}>${item.name}</option>`)}
+        </optgroup>`}
         ${stylesFor(meter).map((one) => html`<option value=${one.id}>${one.name}</option>`)}
       </select>
-    </label>`}
+    </label>
     <${Mixer} part=${part} meter=${meter} patch=${(edits, stroke) => patch(edits, stroke, all)} compact />
     ${reset ? html`<div class="sa-mix-foot">
       <label class="sr-check"><input type="checkbox" checked=${band.countIn} disabled=${band.playing} onChange=${(e) => band.config({countIn: e.target.checked})} />Entrada</label>
-      <button class="btn small" type="button" onClick=${reset}>Restaurar mezcla</button>
+      <button class="btn small" type="button" onClick=${() => { remember(null); reset(); }}>Restaurar mezcla</button>
     </div><${Output} output=${band.output} disabled=${band.playing} />
-    <p class="sg-note">Al cambiar de canción vuelve la mezcla del ensayo.</p>
+    <p class="sg-note">El tempo afecta a toda la canción. Al salir del directo se recupera el ensayo.</p>
     <button type="button" class="btn" onClick=${disableBacking}><${Icon} name="mute" />Apagar acompañamiento</button>` :
-    html`<p class="sg-note">Estos niveles se guardan en la parte que está sonando.</p>`}
+    html`<p class="sg-note">El tempo se guarda en toda la canción. ${all ? "La mezcla se guarda en todas las partes." : "La mezcla se guarda en esta parte."}</p>`}
   </aside>`;
 }
 
-export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, volume, changeVolume, sink, warning, accept, close }) {
+export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, band, notation, accept, close }) {
   const [mode, setMode] = useState(ai && !initialStyle ? "ai" : "local");
   const [baseId, setBaseId] = useState(initialStyle || styleOf(part, plan.meter)?.id || "");
   const [style, setStyle] = useState("");
@@ -244,7 +350,9 @@ export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, volu
   const [choices, setChoices] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [playing, setPlaying] = useState(-1);
+  const audition = useAudition(band);
+  const playing = audition.picked?.key;
+  const warning = band.output.warning || audition.error;
   const body = useRef(null);
   const comparing = choices.length > 0;
   // If the connection drops with the form open, preserve the text for later.
@@ -260,19 +368,7 @@ export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, volu
     body.current.focus({ preventScroll: true });
   }, [comparing]);
   const steps = division(plan);
-  const player = useRef(null);
-  const [audioError, setAudioError] = useState("");
-  const stop = () => {
-    player.current?.close();
-    player.current = null;
-    setPlaying(-1);
-  };
-  useEffect(() => {
-    addEventListener("pagehide", stop);
-    return () => { removeEventListener("pagehide", stop); stop(); };
-  }, []);
-  useEffect(() => { if (warning) { stop(); setAudioError(""); } }, [warning]);
-  const clear = () => { stop(); setChoices([]); setError(""); setAudioError(""); };
+  const clear = () => { audition.stop(); setChoices([]); setError(""); };
   const generate = async () => {
     clear();
     setBusy(true);
@@ -284,17 +380,7 @@ export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, volu
       setError(problem.status ? problem.message : "No se pudo generar. Comprueba la red o prueba el generador local.");
     } finally { setBusy(false); }
   };
-  const listen = (take, i) => {
-    stop();
-    if (playing === i) return;
-    setAudioError("");
-    const failed = () => { stop(); setAudioError("No se pudo iniciar el audio. Comprueba la salida elegida."); };
-    try {
-      const preview = { ...plan, parts: [take] };
-      player.current = playBand({ read: () => preview, startId: take.id, countIn: false, loop: true, volume, sink, position: () => {}, done: stop, failed });
-      setPlaying(i);
-    } catch { failed(); }
-  };
+  const listen = (take, i) => playing === i ? audition.stop() : audition.listen(plan, take, i, i ? "Propuesta B" : "Propuesta A");
   return html`<${Portal}><${Sheet} label="Generar acompañamiento" title="Generar acompañamiento" expanded
     subtitle=${`${part.name} · ${countOf(part.bars.length)} · ${plan.meter} · ${plan.bpm} BPM`} onClose=${close}>
     <div class="sa-generator" ref=${body} tabindex="-1">
@@ -327,8 +413,8 @@ export function Generator({ id, plan, part, ai, initialStyle, canDuplicate, volu
       </div>
       <p class="sg-note">En color, los cambios entre las dos mezclas. Aplicar solo modifica las pistas elegidas.</p>`}
       ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
-      ${comparing && html`<${MutedMonitor} volume=${volume} change=${(level) => { changeVolume(level); player.current?.volume(level); }} />`}
-      ${comparing && (warning || audioError) && html`<p class="sg-warn" role="alert">${warning || audioError}</p>`}
+      ${comparing && html`<${MutedMonitor} volume=${band.volume} change=${audition.volume} /><${AuditionCue} audition=${audition} notation=${notation} />`}
+      ${comparing && warning && html`<p class="sg-warn" role="alert">${warning}</p>`}
       ${choices.map((take, i) => {
         const name = i ? "B" : "A", other = choices[1 - i];
         return html`<div class="sa-take" data-take=${name} data-playing=${String(playing === i)}>

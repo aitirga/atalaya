@@ -5,7 +5,7 @@ import { Icon } from "../icons.js";
 import { pulses } from "../songs-arrangement.js";
 import { playBand } from "../songs-band.js";
 import { validVolume } from "../songs-volume.js";
-import { readPref, writePref } from "../store.js";
+import { readPref, toast, writePref } from "../store.js";
 import { FloatingMixer } from "./song-arranger.js";
 import { Monitor, useSongOutput } from "./song-output.js";
 import { rhythmSettings } from "./song-rhythm.js";
@@ -40,6 +40,7 @@ export function listeningSettings(id) {
 export function useBand(editor, rhythm, practice, enabled = true) {
   const [scope, setScope] = useState(["song", "here"].includes(practice?.scope) ? practice.scope : "part");
   const [playing, setPlaying] = useState(false);
+  const [repeat, setRepeat] = useState(false);
   const [cursor, setCursor] = useState(null);
   const [volume, setVolume] = useState(rhythm.volume);
   const [countIn, setCountIn] = useState(rhythm.countIn);
@@ -49,6 +50,7 @@ export function useBand(editor, rhythm, practice, enabled = true) {
     player.current?.close();
     player.current = null;
     setPlaying(false);
+    setRepeat(false);
     setCursor(null);
   };
   const output = useSongOutput(stop, enabled);
@@ -61,6 +63,16 @@ export function useBand(editor, rhythm, practice, enabled = true) {
     if ("volume" in patch) { setVolume(patch.volume); player.current?.volume(patch.volume); }
     if ("countIn" in patch) setCountIn(patch.countIn);
     writePref("songs.monitor", JSON.stringify({ volume, countIn, ...patch }));
+  };
+  const hold = () => {
+    const on = player.current ? player.current.repeat(!repeat) : !repeat;
+    if (!repeat && !on) toast("Ya está entrando la siguiente parte.");
+    setRepeat(on);
+  };
+  const refresh = () => player.current?.refresh();
+  const mix = (requeue = false) => {
+    player.current?.mix();
+    if (requeue) refresh();
   };
   const play = (practice, at, jump = false) => {
     if (player.current) {
@@ -77,17 +89,18 @@ export function useBand(editor, rhythm, practice, enabled = true) {
       let started = false;
       output.claim();
       player.current = playBand({
-        read: editor.read, startId, startBar: at?.bar, loop: !at && scope === "part", practice, countIn: countIn && !jump, volume, sink: output.sink,
-        position: (at) => {
-          setCursor(at);
+        read: editor.read, startId, startBar: at?.bar, loop: !at && scope === "part", practice, repeat, countIn: countIn && !jump, volume, sink: output.sink,
+        position: (at, source) => {
+          setCursor({ ...at, pattern: source.parts[at.section] });
           if (!started) { started = true; editor.played(); }
         },
         done: stop, failed,
       });
+      setRepeat(repeat);
       setPlaying(true);
     } catch { failed(); }
   };
-  return { scope, setScope, playing, cursor, volume, countIn, error, output, config, play, stop, mix: () => player.current?.mix() };
+  return { scope, setScope, playing, cursor, volume, countIn, error, output, config, play, stop, mix, refresh, repeat, hold };
 }
 
 /** Always visible above both the stand and the arrangement. */
@@ -104,7 +117,8 @@ export function Transport({ plan, index, band, measuring, notation, loop, start,
   const beats = pulses(plan.meter);
   const chords = cursor?.chords ?? current.bars[bar];
   const chord = cursor?.chord ?? 0;
-  const nextBar = cursor?.queued ?? (bar === loop?.last ? current.bars[loop.first] : current.bars[bar + 1] ?? plan.parts[section + 1]?.bars[0]);
+  const followingPart = band.repeat ? current : plan.parts[section + 1];
+  const nextBar = cursor?.queued ?? (bar === loop?.last ? current.bars[loop.first] : current.bars[bar + 1] ?? followingPart?.bars[0]);
   const label = (name) => name ? showChord(name, notation) : "—";
   const status = first ? "Entrada" : label(chords[chord]);
   const following = chords[chord + 1] ?? nextBar?.[0];
@@ -112,7 +126,7 @@ export function Transport({ plan, index, band, measuring, notation, loop, start,
   return html`<section class="sa-transport" aria-label=${reset ? "Reproducción en directo" : "Reproducción de ensayo"}>
     <div class="sa-now">
       <div class="sa-chord">
-        <small><b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
+        <small>${band.repeat && html`<${Icon} name="repeat" />`}<b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
         <div class="sa-chord-line">
           <strong data-long=${String(status.length > 8)}>${status}</strong>
           <span>${next ? html`Después · <b>${next}</b>` : "Final"}</span>
@@ -133,6 +147,7 @@ export function Transport({ plan, index, band, measuring, notation, loop, start,
       </div>`}
     </div>
   </section>
-  ${mixing && html`<${FloatingMixer} part=${current} meter=${plan.meter} trigger=${trigger} dismiss=${() => setMixing(false)}
-    band=${band} reset=${reset} disableBacking=${disableBacking} patch=${(edits, stroke, all) => mix(section, edits, stroke, all)} />`}`;
+  ${mixing && html`<${FloatingMixer} plan=${plan} section=${section} locked=${measuring || playing && !!loop?.step}
+    trigger=${trigger} dismiss=${() => setMixing(false)}
+    band=${band} reset=${reset} disableBacking=${disableBacking} mix=${mix} />`}`;
 }

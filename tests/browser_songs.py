@@ -221,6 +221,8 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             await button("Parar A").wait_for()
             await button("Escuchar B").click()
             await button("Parar B").wait_for()
+            await expect(dialog.locator(".sa-audition [role=status]")).to_have_text("Propuesta B")
+            assert await page.evaluate("contexts.length === 1 && contexts[0].state === 'running'")
             assert kept()["rev"] == 0
             ask = house.model.await_args.args[0]
             assert "music" in house.assistant.agents.last
@@ -236,7 +238,7 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             assert saved[0]["bars"][1] == ["Dm", "G7"] and saved[0]["guitar"] == "pick"
             assert saved[1]["guitar"] == "strum" and saved[1]["rows"][5] == "10001000"
             assert house.song["sections"][0]["lines"][0]["text"] == "línea privada"
-            await expect_closed(page, 2)
+            await expect_closed(page, 1)
             await page.reload()
             await expect(page.locator(".sa-sequence button")).to_have_count(4)
             await expect(automatic).not_to_be_checked()
@@ -464,6 +466,23 @@ async def test_drag_a_chord_to_a_word_cancel_and_keep_neighbouring_chords(house,
             await expect(page.locator(".se-mark")).to_have_count(0)
             await expect(tray).to_have_count(0)
             await expect(line.locator(".se-chip").first.locator("+ [data-from]")).to_have_attribute("data-from", "0")
+            # A final pointerup can carry coordinates not yet reported by pointermove.
+            await page.evaluate("addEventListener('pointerdown', e => window.lastDrag = e.pointerId, {once:true})")
+            await drag(6)
+            await line.locator(".se-chip").first.evaluate(
+                """el => el.dispatchEvent(new PointerEvent("pointerup", {
+                    pointerId: window.lastDrag, clientX: 2, clientY: 2, bubbles: true,
+                }))"""
+            )
+            await page.mouse.up()
+            await expect(page.locator(".se-bubble")).to_have_count(0)
+            await expect(tray).to_have_count(0)
+            await drag(6)
+            await page.set_viewport_size({"width": 820, "height": 1180})
+            await expect(page.locator(".se-mark")).to_have_count(0)
+            await page.mouse.up()
+            await expect(tray).to_have_count(0)
+            await expect(line.locator(".se-chip").first.locator("+ [data-from]")).to_have_attribute("data-from", "0")
             await drag(6)
             await page.mouse.up()
             await expect(tray).to_be_visible()
@@ -475,6 +494,101 @@ async def test_drag_a_chord_to_a_word_cancel_and_keep_neighbouring_chords(house,
             await expect(line.locator(".se-chip:not(.on)")).to_have_text("C/E")
             await expect(line.locator(".se-chip:not(.on) + [data-from]")).to_have_attribute("data-from", "12")
             assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+async def test_drag_scroll_measures_only_visible_lyrics_and_can_drop_on_a_new_line(house, engine):
+    song = house.store.add(
+        {
+            "title": "Desplazamiento",
+            "sections": [
+                {
+                    "kind": "verse",
+                    "lines": [
+                        {"text": f"Fila {i} del ejercicio con suficientes palabras", "chords": [{"name": "C", "at": 0}]}
+                        for i in range(60)
+                    ],
+                }
+            ],
+        }
+    )
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(viewport={"width": 1180, "height": 820}, has_touch=True, service_workers="block")
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            await page.goto(house.url.replace(house.song["id"], song["id"]))
+            chips = page.locator(".se-sheet .se-chip")
+            await expect(chips).to_have_count(60)
+            await page.evaluate("document.fonts.ready")
+            await page.evaluate(
+                """() => {
+                    window.measured = new Set();
+                    const rect = Range.prototype.getBoundingClientRect;
+                    Range.prototype.getBoundingClientRect = function() {
+                      const line = this.startContainer.parentElement?.closest('.se-sheet .sb-line');
+                      if (line) measured.add(line.dataset.l);
+                      return rect.call(this);
+                    }
+                }"""
+            )
+            area = await page.locator(".sv-paper:has(.se-sheet)").bounding_box()
+            chip = await chips.first.bounding_box()
+            x = chip["x"] + 75
+            await page.mouse.move(chip["x"] + 6, chip["y"] + 8)
+            await page.mouse.down()
+            await page.mouse.move(x, area["y"] + 175)
+            await expect(page.locator(".se-mark")).to_be_visible()
+            assert 0 < await page.evaluate("measured.size") < 12
+            await page.mouse.move(x, area["y"] + area["height"] - 16)
+            await page.wait_for_function("() => document.querySelector('.sv-paper:has(.se-sheet)').scrollTop > 590")
+            await page.mouse.move(x, area["y"] + 180)
+            target = await page.evaluate(
+                """() => {
+                  const mark = document.querySelector('.se-mark').getBoundingClientRect();
+                  return document.elementFromPoint(mark.left+1, mark.top+5).closest('.sb-line').dataset.l;
+                }"""
+            )
+            assert int(target) >= 8
+            await page.mouse.up()
+            await expect(page.locator(f'.sb-line[data-l="{target}"] .se-chip.on')).to_have_count(1)
+            await expect(chips).to_have_count(60)
+            await expect(page.locator(".se-bubble")).to_have_count(0)
+            assert not errors
+        finally:
+            await browser.close()
+
+
+async def test_pasting_too_many_chords_keeps_the_input_for_correction(house):
+    song = house.store.add(
+        {
+            "title": "Límite",
+            "sections": [{"kind": "intro", "lines": [{"text": "", "chords": [{"name": "C", "at": 0}]}]}],
+        }
+    )
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(viewport={"width": 820, "height": 1180}, has_touch=True, service_workers="block")
+        page.set_default_timeout(10000)
+        try:
+            await page.goto(house.url.replace(house.song["id"], song["id"]))
+            chips = page.locator(".se-sheet .se-chip")
+            await chips.first.tap()
+            await page.get_by_label("Escribir el acorde", exact=True).tap()
+            field = page.get_by_label("Escribe uno o varios acordes")
+            too_many = " ".join(["C"] * 41)
+            await field.fill(too_many)
+            await field.press("Enter")
+            await expect(page.get_by_text("Caben 40 acordes", exact=False)).to_be_visible()
+            await expect(field).to_have_value(too_many)
+            await expect(chips).to_have_count(1)
+            await field.fill(" ".join(["C"] * 40))
+            await field.press("Enter")
+            await expect(chips).to_have_count(40)
         finally:
             await browser.close()
 
@@ -617,9 +731,18 @@ async def test_style_audition_does_not_save_or_enable_the_stage(house, engine, w
             await button("Parar prueba").wait_for()
             await dialog.get_by_label("Volumen de la prueba").fill("130")
             await button("Swing").tap()
+            cue = dialog.locator(".sa-audition [role=status]")
+            await expect(cue).to_have_text("Swing")
+            await button("Comparar con mi arreglo").tap()
+            await expect(cue).to_have_text("Mi arreglo")
+            await button("Volver a Swing").tap()
+            await option("3/4").tap()
+            await expect(cue).to_have_text("Vals")
+            await expect(dialog.locator(".sa-pulse i")).to_have_count(3)
+            assert await page.evaluate("contexts.length === 1 && contexts[0].state === 'running'")
             await expect(dialog.get_by_label("Volumen de la prueba")).to_have_value("130")
             await button("Cerrar sin cambios").tap()
-            await expect_closed(page, 2)
+            await expect_closed(page, 1)
             await expect(live).not_to_be_checked()
             assert saved()["rev"] == 0
             await button("Estilos de acompañamiento").tap()
@@ -665,6 +788,111 @@ async def test_style_audition_does_not_save_or_enable_the_stage(house, engine, w
             await expect(page.locator(".sa-status small")).to_have_text("Guardado")
             assert saved()["arrangement"]["parts"][0]["bass"] == "fifth"
             assert not errors and not house.model.await_count
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1180), ("webkit", 390)])
+async def test_personal_pattern_keeps_the_destination_chords_tempo_and_gain_by_default(house, engine, width):
+    song = house.store.add(
+        {
+            "title": "Segunda ficha",
+            "sections": [
+                {"kind": "verse", "lines": [{"text": str(i), "chords": [{"name": "C/E", "at": 0}]} for i in range(4)]}
+            ],
+        }
+    )
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 850}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        async def bases():
+            await button("Estilos de acompañamiento").tap()
+            await page.get_by_role("radio", name="Mis bases", exact=True).tap()
+
+        try:
+            await page.goto(house.url)
+            await button("Estilos de acompañamiento").tap()
+            await button("Rumba").tap()
+            await page.get_by_label("Usar 106 BPM en toda la canción").check()
+            vary = page.get_by_label("Variar batería, bajo y guitarra en los compases pares")
+            await vary.check()
+            await button("Aplicar a esta parte").tap()
+            await page.get_by_label("Volumen de bajo").fill("84")
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            first = house.store.rehearsal(house.song["id"])
+            await bases()
+            field = page.get_by_label("Nombre de la base")
+            await field.fill("  Rumba  suave  ")
+            await button("Guardar base").tap()
+            await expect(button("Rumba suave")).to_have_attribute("aria-pressed", "true")
+            await field.fill("rumba suave")
+            await button("Guardar base").tap()
+            await expect(page.locator(".sa-bases [role=alert]")).to_contain_text("Ya tienes")
+            value = await page.evaluate("localStorage.getItem('atalaya.songs.bases')")
+            assert house.song["id"] not in value and "privada" not in value and "bars" not in value
+            assert len(json.loads(value)) == 1
+            await button("Cerrar sin cambios").tap()
+            await page.goto(house.url.replace(house.song["id"], song["id"]))
+            await bases()
+            await button("Rumba suave").tap()
+            await expect(vary).to_be_checked()
+            await expect(page.get_by_label("Usar también los volúmenes de la base")).not_to_be_checked()
+            await button("Escuchar estilo").tap()
+            await expect(page.locator(".sa-audition strong")).to_have_text("C/E")
+            assert house.store.rehearsal(song["id"])["rev"] == 0
+            await button("Aplicar a esta parte").tap()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            saved = house.store.rehearsal(song["id"])["arrangement"]
+            part = saved["parts"][0]
+            assert saved["bpm"] == 100 and part["levels"][1] == 65 and part["bars"] == [["C/E"]] * 4
+            assert (
+                part["style"] == "rumba" and part["vary"] and part["rows"] == first["arrangement"]["parts"][0]["rows"]
+            )
+            await expect(page.get_by_label("Acompañamiento en directo")).not_to_be_checked()
+            await page.reload()
+            await bases()
+            await button("Rumba suave").tap()
+            await page.get_by_label("Usar también los volúmenes de la base").check()
+            await page.get_by_label("Usar 106 BPM en toda la canción").check()
+            await button("Aplicar a esta parte").tap()
+            await expect(page.get_by_label("Volumen de bajo")).to_have_value("84")
+            await expect(page.get_by_label("Tempo en BPM", exact=True)).to_have_value("106")
+            await button("Deshacer arreglo").tap()
+            await expect(page.get_by_label("Volumen de bajo")).to_have_value("65")
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            await open_stage(page, house, song)
+            await button("Acompañamiento").tap()
+            await button("Mezclador").tap()
+            mixer = page.locator(".sa-floating")
+            picker = mixer.get_by_label("Estilo en directo")
+            await picker.select_option("pop")
+            await mixer.get_by_label("Volumen de bajo").fill("32")
+            await picker.select_option(label="Rumba suave")
+            await expect(picker).to_have_value("base/Rumba suave")
+            await expect(mixer.get_by_label("Volumen de bajo")).to_have_value("32")
+            await expect(mixer.locator(".sa-tempo-pad output")).to_have_text("100 BPM")
+            await button("Restaurar mezcla").tap()
+            await expect(picker).to_have_value("rumba")
+            await button("Apagar acompañamiento").tap()
+            assert house.store.rehearsal(song["id"])["arrangement"] == saved
+            await page.goto(house.url.replace(house.song["id"], song["id"]))
+            await bases()
+            await button("Quitar base Rumba suave").tap()
+            await button("Confirmar quitar Rumba suave").tap()
+            await expect(button("Rumba suave")).to_have_count(0)
+            assert await page.evaluate("localStorage.getItem('atalaya.songs.bases') === null")
+            assert house.store.rehearsal(house.song["id"]) == first
+            assert not errors
         finally:
             await browser.close()
 
@@ -733,6 +961,139 @@ async def test_live_backing_remembers_real_rehearsal_but_respects_explicit_off(h
             await expect(toggle).to_have_attribute("aria-pressed", "false")
             await expect(page.locator(".sa-transport,.sa-floating")).to_have_count(0)
             assert await page.evaluate("contexts.length") == 0
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 390), ("webkit", 1180)])
+async def test_hold_the_last_bar_and_change_tempo_on_the_same_clock(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 820}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url)
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await button("Tocar").tap()
+            await button("Mezclador").tap()
+            mixer = page.locator(".sa-floating")
+            tempo = mixer.locator(".sa-tempo-pad output")
+            await button("Un BPM más").tap()
+            await expect(tempo).to_contain_text("101 BPM")
+            await mixer.get_by_label("Estilo de ensayo").select_option("funk")
+            await expect(tempo).to_have_text("101 BPM")
+            await expect(mixer.locator(".sa-mix-pending")).to_have_count(0)
+            await button("Cerrar mezclador").tap()
+            await button("Parar").tap()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            saved = house.store.rehearsal(house.song["id"])
+            assert saved["arrangement"]["bpm"] == 101 and saved["arrangement"]["parts"][0]["style"] == "funk"
+            await open_stage(page, house, house.song)
+            hold = button("Repetir parte")
+            await expect(hold).to_have_attribute("aria-pressed", "false")
+            await hold.tap()
+            await expect(page.locator(".sa-chord-line b")).to_have_text("D")
+            await button("Tocar").tap()
+            await button("Mezclador").tap()
+            await expect(mixer.get_by_label("Estilo en directo")).to_have_value("funk")
+            await button("Un BPM menos").tap()
+            await expect(tempo).to_have_text("100 BPM")
+            await page.wait_for_function("() => contexts.at(-1).currentTime > 3")
+            requests = []
+            page.on("request", lambda r: requests.append(r) if r.url.endswith("/arrangement") else None)
+            await page.evaluate("window.originalPaper = document.querySelector('.sa-performance')")
+            for w, h in [(844, 390), (390, 844), (1024, 768), (820, 1180), (1180, 820)]:
+                await page.set_viewport_size({"width": w, "height": h})
+                layout = ".sv-song" if w >= 700 else ".sl-now"
+                await expect(page.locator(f"{layout} .sa-performance")).to_have_count(1)
+                await expect(hold).to_have_attribute("aria-pressed", "true")
+                await expect(tempo).to_have_text("100 BPM")
+                await expect(mixer).to_be_in_viewport(ratio=0.98)
+                await page.wait_for_function("""() => {
+                    const stop = document.querySelector('.sa-play');
+                    const box = stop.getBoundingClientRect();
+                    return stop.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                }""")
+                await button("Parar").tap(trial=True)
+                assert await page.evaluate("document.querySelector('.sa-performance') === originalPaper")
+                if w == 844:
+                    assert (await page.locator(".sa-score .sv-paper").bounding_box())["height"] >= 75
+            assert not requests
+            assert await page.evaluate("contexts.length === 2 && contexts[1].state === 'running'")
+            await button("Restaurar mezcla").tap()
+            await expect(tempo).to_contain_text("101 BPM")
+            await button("Cerrar mezclador").tap()
+            await hold.tap()
+            await expect(page.locator(".sa-chord-line")).to_contain_text("Final")
+            await button("Tocar").wait_for()
+            await expect_closed(page, 2)
+            assert house.store.rehearsal(house.song["id"]) == saved
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+async def test_mixer_finishes_a_drag_in_the_part_where_it_started(house, engine):
+    song = house.store.add(
+        {
+            "title": "Cambio de parte",
+            "sections": [
+                {
+                    "kind": kind,
+                    "name": name,
+                    "lines": [{"text": str(i), "chords": [{"name": "C", "at": 0}]} for i in range(n)],
+                }
+                for kind, name, n in [("verse", "Salida", 1), ("chorus", "Llegada", 8)]
+            ],
+        }
+    )
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        page.set_default_timeout(12000)
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url.replace(house.song["id"], song["id"]))
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await open_stage(page, house, song)
+            await button("Acompañamiento").tap()
+            await button("Mezclador").tap()
+            mixer = page.locator(".sa-floating")
+            bass = mixer.get_by_label("Volumen de bajo")
+            label = mixer.locator(".sa-grab")
+            box = await bass.bounding_box()
+            y = box["y"] + box["height"] / 2
+            await button("Tocar").tap()
+            await page.mouse.move(box["x"] + box["width"] * 0.4, y)
+            await page.mouse.down()
+            await expect(label).to_contain_text("Salida")
+            await expect(page.locator(".sa-chord small b")).to_contain_text("Llegada", timeout=10000)
+            await page.mouse.move(box["x"] + box["width"] * 0.2, y)
+            await expect(label).to_contain_text("Salida")
+            assert int(await bass.input_value()) < 30
+            await page.mouse.up()
+            await expect(label).to_contain_text("Llegada")
+            await expect(bass).to_have_value("65")
+            await button("Parar").tap()
+            await expect(label).to_contain_text("Salida")
+            assert int(await bass.input_value()) < 30
+            assert house.store.rehearsal(song["id"])["rev"] == 0
         finally:
             await browser.close()
 
@@ -815,6 +1176,13 @@ async def test_live_mixer_uses_the_rehearsal_but_never_writes_back(house, engine
             await page.mouse.move(start["x"] - 87, start["y"] + 60, steps=4)
             await page.mouse.up()
             assert (await grip.bounding_box())["x"] < start["x"] - 85
+            # Dropping over Stop moves the panel clear of the transport, even before a resize.
+            moved = await grip.bounding_box()
+            await page.mouse.move(moved["x"] + 20, moved["y"] + 15)
+            await page.mouse.down()
+            await page.mouse.move(bounds["x"], bounds["y"] + 10, steps=4)
+            await page.mouse.up()
+            await button("Parar").tap(trial=True)
             await page.set_viewport_size({"width": 760, "height": 720})
             await expect(mixer).to_be_in_viewport(ratio=0.99)
             await expect(button("Parar")).to_be_in_viewport()

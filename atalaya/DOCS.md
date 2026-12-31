@@ -1496,19 +1496,27 @@ print or to follow on a phone.
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
   Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless
   you choose «Usar acordes de la hoja» for that part. Changing the bar count stops playback.
-  «Estilos» previews 16 backing styles in 4/4, 3/4 and 6/8 using the selected part’s chords.
-  Choose instruments, intensity, bass movement, drum fills and swing. Keep the tempo or opt
+  «Estilos» previews 26 backing styles in 4/4, 3/4 and 6/8 using the selected part’s chords.
+  Switch styles or compare with the current rehearsal without restarting the loop. The switch
+  lands on the next available downbeat. Choose instruments, intensity, bass movement, fills,
+  swing and optional coordinated accents on even bars. Keep the tempo or opt
   into the suggested BPM. Apply the result to one part or the whole song in a single undo step.
   A meter change applies to the whole arrangement. «Variaciones» generates local alternatives.
+  «Mis bases» saves up to 24 named patterns in this browser without lyrics, chords or song IDs.
+  Reuse one on a different chart and opt into its stored tempo or fader levels independently.
   The live stand starts with backing off. Enable it with «Acompañamiento» or set «En directo»
   during rehearsal. This browser remembers your decision for each song. If you have made
   no choice, playing an audible rehearsal enables the controls. Previews and count-ins are ignored.
   Playback always needs a tap. Turning backing off stops both the band and the drum loop.
   When enabled, the shared red bar has a listening level up to 600% with peak limiting, mute,
   a 100% reset and a floating «Mezcla» panel. Move the panel by its header. In rehearsal the
-  instrument controls edit the current part. In live mode the leader plays the saved arrangement
-  in the selected key. Changes to style, tracks and levels for one part or the whole song are temporary.
-  «Restaurar mezcla» resets them. The audience never receives the arrangement or the mix.
+  controls for style, tracks and levels edit the current part or the whole chart. Tap «Marcar»
+  at least three times or use the ± buttons to change tempo for the whole song. In live mode
+  the leader plays the saved arrangement in the selected key. «Repetir» holds the current
+  section until released. A fader stays with its part until you lift your finger, even across a
+  verse change. Rotating the screen keeps playback and the current mix. Changes to the live
+  mix and tempo are temporary. «Restaurar mezcla»
+  resets them. The audience never receives the arrangement or the mix.
   Set bars, chords, instrument levels and patterns
   for each section, duplicate a variation, or split a section as it plays. Loop a section or play
   through the arrangement. Under «Ajustar bucle», select the first and last bar and optionally

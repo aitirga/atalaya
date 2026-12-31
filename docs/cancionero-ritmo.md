@@ -18,11 +18,21 @@ Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de p
 
 ## Probar ritmos y bajos
 
-1. En el ensayo pulsa **Estilos**. Elige un compás y uno de los 16 estilos. Prueba **Funk**, **Grupo** y **Escuchar**. Mientras suena, ajusta el volumen de escucha o toca otro estilo para compararlos sobre los acordes de la parte seleccionada. **Cerrar sin cambios** descarta la prueba.
+1. En el ensayo pulsa **Estilos**. Elige un compás y uno de los 26 estilos. Prueba **Funk**, **Grupo** y **Escuchar**. Mientras suena, toca **Rumba**, **Cumbia** o **Bolero**. El indicador muestra el acorde, el pulso y la base que estás oyendo. El cambio entra al comienzo del siguiente compás disponible sin volver al principio. Si tocas en el último instante, puede esperar un compás más. **Comparar con mi arreglo** permite alternar con tu versión. **Cerrar sin cambios** descarta la prueba.
 2. Elige **Batería**, **Batería y bajo**, **Grupo** o **Mis pistas**. Grupo añade guitarra y reparte cuerdas y fondo según la parte. Mis pistas respeta los instrumentos activos de cada parte. Los volúmenes se conservan. Donde falten acordes solo oirás la percusión.
 3. En **Bajo**, prueba **Nota base**, **Quintas**, **Octavas** o **Enlace**. El primer ataque de cada acorde respeta el bajo escrito, incluso en las inversiones. Con varios ataques, Enlace busca una nota del acorde próxima al siguiente bajo. En un bucle tiene en cuenta la vuelta al inicio.
-4. Ajusta la intensidad. En 4/4 y 3/4, subir **Swing** retrasa la segunda corchea de cada pulso. Puedes activar remates de batería cada cuatro compases y al cierre de la parte. Los BPM de cada estilo son orientativos. Marca **Usar … BPM en toda la canción** para adoptar ese tempo.
+4. Ajusta la intensidad. En 4/4 y 3/4, subir **Swing** retrasa la segunda corchea de cada pulso. Puedes activar remates de batería cada cuatro compases y al cierre de la parte. Con **Variar batería, bajo y guitarra en los compases pares**, el bombo y el bajo marcan un contratiempo y la guitarra responde en otro. La primera vuelta del patrón tiene cuatro compases. La rejilla original se conserva y el WAV incluye las variaciones. Los BPM de cada estilo son orientativos. Marca **Usar … BPM en toda la canción** para adoptar ese tempo.
 5. Pulsa **Aplicar a esta parte** o elige **Toda la canción**. Puedes aligerar la introducción, los puentes y el final, y reforzar los estribillos. Si cambias de compás se adapta toda la canción. Los acordes y el número de compases se mantienen. **Deshacer arreglo** revierte la operación completa.
+
+## Usar la misma base en otra canción
+
+1. Ajusta la parte que quieras guardar. Si estás probando un estilo, aplícalo primero. En **Estilos → Mis bases** escribe un nombre y pulsa **Guardar base**. Se copia la parte seleccionada del ensayo, incluso si has editado los golpes a mano.
+2. En la otra canción abre **Estilos → Mis bases**, elige la base y pulsa **Escuchar**. Los acordes proceden de esta segunda canción. Se mantienen los nombres de las partes, su duración en compases y sus niveles. Puedes conservar también sus pistas activas o usar las de la base.
+3. Si quieres recuperar los niveles originales o el tempo de la base, marca cada opción por separado. Revisa el aviso cuando cambie el compás, porque en ese caso se adapta toda la canción. Pulsa **Aplicar**. **Deshacer arreglo** recupera los ajustes anteriores.
+
+También tienes las bases del mismo compás en **Mezcla → Estilo**, tanto en ensayo como en directo. Este acceso rápido toma solo el patrón. Se mantienen los instrumentos activos, el tempo y los volúmenes de la canción que estás tocando.
+
+La biblioteca admite 24 bases por navegador y funciona sin conexión. Guarda el nombre que elijas, los patrones y los ajustes de interpretación y mezcla. La letra y los acordes quedan fuera. Al borrar los datos del navegador se pierde esta biblioteca. Quitar una base de la lista deja intactos los arreglos en los que ya la aplicaste.
 
 ## Escucha y mezcla en directo
 
@@ -33,9 +43,12 @@ La casilla **En directo** junto a **Estilos** guarda esa decisión por canción 
 Con el acompañamiento activo tienes la misma barra roja sobre la hoja que en **Ensayo**. El volumen de escucha va del 0 al 600 %. Sube poco a poco con **+** o arrastra el deslizador. Pulsa el porcentaje para volver al 100 % y el altavoz para silenciar o recuperar el nivel anterior. El navegador recuerda tu preferencia. La amplificación se aplica a la escucha, con un limitador de picos. El volumen físico del iPad, la mezcla guardada y el archivo WAV son independientes.
 
 - **Mezcla** abre una ventana flotante. En pantallas estrechas busca el botón de los dos deslizadores junto a **Tocar**. Muévela por su cabecera con el dedo o las flechas. Puedes seguir tocando, cambiar de línea o cerrar la ventana mientras suena el acompañamiento.
-- Toca el nombre de una pista para activarla o silenciarla. Arrastra su control para ajustar el nivel. La cabecera indica qué parte estás mezclando. Durante el ensayo los cambios se guardan con esa parte siguiendo tus preferencias de guardado.
+- Toca el nombre de una pista para activarla o silenciarla. Arrastra su control para ajustar el nivel. La cabecera indica qué parte estás mezclando. Si entra el estribillo mientras ajustas la estrofa, el control sigue ajustando la estrofa hasta que levantes el dedo. En el ensayo los cambios se guardan con esa parte siguiendo tus preferencias de guardado.
 - En directo partes del último arreglo guardado en Atalaya. Si aún no tienes arreglo, puedes tocar con la propuesta inicial. Al cambiar el tono también se transporta el acompañamiento. El público sigue viendo la letra. Solo quien dirige controla la mezcla.
-- En directo el selector **Estilo** del mezclador ofrece ritmos del mismo compás. Conserva el tempo, las pistas activas y sus niveles. El cambio entra en el próximo compás que aún no se haya preparado. Los cambios de estilo, pistas y niveles son temporales. Si quieres que los siguientes ajustes afecten a todas las partes, marca **Aplicar cambios a toda la canción**. **Restaurar mezcla** recupera el arreglo del inicio. Al cambiar de canción o salir del directo se descartan estos retoques. Para conservar cambios, usa **Editar** y guárdalos en el ensayo.
+- En **Mezcla** puedes cambiar el **Estilo** dentro del mismo compás tanto en ensayo como en directo. Se mantienen el tempo, las pistas activas y sus niveles. Marca **Aplicar cambios a toda la canción** para extender los próximos cambios de estilo y de instrumentos. Un deslizador solo modifica su instrumento.
+- Usa **−** y **+** a los lados del tempo o pulsa **Marcar** al menos tres veces a ritmo. En 6/8 marca dos pulsos grandes por compás. El tempo afecta a toda la canción. Si está en marcha un bucle con velocidad progresiva, páralo antes de cambiarlo.
+- El volumen responde al instante. Los cambios de estilo y tempo entran a compás. En directo todos estos ajustes de la mezcla son temporales. **Restaurar mezcla** recupera el arreglo del inicio, incluido el tempo. Al cambiar de canción o salir del directo se descartan estos retoques. Para conservar cambios, usa **Editar** y guárdalos en el ensayo.
+- En directo pulsa **Repetir** antes de que acabe la parte para volver a su primer compás. Puedes activarlo incluso antes de tocar. Pulsa **En bucle** para continuar con la parte siguiente cuando acabe la vuelta. En una pantalla estrecha busca el botón con las dos flechas junto a **Acompañamiento**. **Parar** desactiva la repetición.
 
 ## Montar un ensayo
 

@@ -4,7 +4,7 @@ import { notesOf, splitChord } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
 import { barCount, practiceFor, pulses } from "./songs-arrangement.js";
 import { RATE, renderBar, retirePlayback, swungStep } from "./songs-rhythm.js";
-import { drumRows } from "./songs-styles.js";
+import { drumRows, phraseRows } from "./songs-styles.js";
 import { monitor } from "./songs-volume.js";
 
 const SIZE = 4096;
@@ -114,11 +114,12 @@ function followingBass(plan, part, bar, span) {
   const section = plan.parts.indexOf(part);
   return section < 0 ? null : plan.parts[section + 1]?.bars[0][0] ?? null;
 }
-const barKey = (part, bar, meter, following) => [part.bars[bar], following,
-  part.fills && drumRows(part, bar, meter)];
+const barKey = (part, bar, meter, following) => [part.bars[bar], following, phraseRows(part, bar, meter)];
 export function renderStems(plan, part, bar, following = followingBass(plan, part, bar)) {
-  const kit = renderBar(drums(plan.meter, part, bar), plan.bpm);
-  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, part, bar, kit.length, following))];
+  const rows = phraseRows(part, bar, plan.meter);
+  const playing = { ...part, rows };
+  const kit = renderBar({ meter: plan.meter, rows: rows.slice(0, 3), swing: part.swing }, plan.bpm);
+  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, playing, bar, kit.length, following))];
 }
 
 // Leave room for simultaneous accents at full channel levels, in both playback and WAV.
@@ -163,19 +164,19 @@ export async function exportBand(plan, progress = () => {}, signal) {
 
 // A bar uses the Web Audio clock. The timer only fills the next buffer in advance and displays
 // the current beat. Volume/mute change even within the current bar. Other pattern edits enter
-// at the next unscheduled bar. Structural edits and tempo changes stop the transport first.
-export function playBand({ read, startId, startBar = 0, loop, practice, countIn, volume, sink = "", position, done, failed }) {
+// on bar boundaries. Structural edits still stop the transport first.
+export function playBand({ read, startId, startBar = 0, loop, practice, repeat = false, countIn, volume, sink = "", position, done, failed }) {
   const initial = read();
-  let section = initial.parts.findIndex((part) => part.id === startId);
-  if (section < 0) throw new RangeError("Parte de ensayo");
-  const span = loop ? practiceFor(initial.parts[section], initial.bpm, practice) : null;
-  if (!Number.isInteger(startBar) || startBar < 0 || startBar >= initial.parts[section].bars.length) throw new RangeError("Compás de ensayo");
-  let bar = span?.first ?? startBar, number = 0;
+  const firstSection = initial.parts.findIndex((part) => part.id === startId);
+  if (firstSection < 0) throw new RangeError("Parte de ensayo");
+  const span = loop ? practiceFor(initial.parts[firstSection], initial.bpm, practice) : null;
+  if (!Number.isInteger(startBar) || startBar < 0 || startBar >= initial.parts[firstSection].bars.length) throw new RangeError("Compás de ensayo");
+  const first = { section: firstSection, bar: span?.first ?? startBar, number: 0 };
   const session = globalThis.navigator?.audioSession;
   const previous = session?.type;
   const context = new AudioContext();
   const { input: master, volume: setVolume } = monitor(context, volume);
-  let closed = false, timer, start, nextAt, lastBeat;
+  let closed = false, timer, start, nextAt, lastBeat, countBpm;
   // The A/B sheet has its own transport. Watch the route for that player as well, even
   // when the main controls underneath the sheet are not playing anything.
   const devices = sink && globalThis.navigator?.mediaDevices;
@@ -198,8 +199,8 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
     return audio;
   };
   const sounds = (plan, part, index) => {
-    const following = followingBass(plan, part, index, span);
-    const key = JSON.stringify([plan.meter, plan.bpm, part.rows, part.guitar, part.bass, part.swing, barKey(part, index, plan.meter, following)]);
+    const following = followingBass(plan, part, index, span ?? (repeat ? { first: 0, last: part.bars.length - 1 } : null));
+    const key = JSON.stringify([plan.meter, plan.bpm, part.guitar, part.bass, part.swing, barKey(part, index, plan.meter, following)]);
     let entry = cache.get(key);
     if (entry) cache.delete(key);
     else {
@@ -234,48 +235,81 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
     gain.connect(master);
     node.onended = () => { node.disconnect(); gain.disconnect(); };
     node.start(when);
-    return gain.gain;
+    return { node, gain: gain.gain };
   };
-  const queue = () => {
+  // Work from the last scheduled bar, not a cursor already advanced past
+  // the end. The leader can still ask to repeat during the last measure.
+  const after = (now) => {
+    const { section, bar, number } = now;
+    const plan = read();
+    const last = span?.last ?? plan.parts[section].bars.length - 1;
+    if (bar < last) return { section, bar: bar + 1, number: number + 1 };
+    if (span || repeat) return { section, bar: span?.first ?? 0, number: number + 1 };
+    return section + 1 < plan.parts.length ? { section: section + 1, bar: 0, number: number + 1 } : null;
+  };
+  const cancel = (entry) => {
+    for (const { node } of entry.voices) node.stop();
+    pending.pop();
+    nextAt = entry.at;
+  };
+  const queue = ({ section, bar, number }, replace = null) => {
     const plan = read();
     const part = plan.parts[section];
-    // The next loop can be queued before the previous one finishes. Keep
-    // the tempo with the sounding bar rather than advancing the UI early.
     const lap = span ? Math.floor(number / (span.last - span.first + 1)) + 1 : 1;
-    const bpm = span ? Math.min(plan.bpm, span.initial + (lap - 1) * span.step) : plan.bpm;
+    const bpm = span?.step ? Math.min(plan.bpm, span.initial + (lap - 1) * span.step) : plan.bpm;
     const { buffers, seconds } = sounds(bpm === plan.bpm ? plan : { ...plan, bpm }, part, bar);
+    if (replace) {
+      // Synthesis can take longer than expected on an older tablet. Never
+      // cancel a bar which is sounding or about to start.
+      if (replace.at - context.currentTime < 0.045) return;
+      cancel(replace);
+    }
     // A heavily throttled tab may have missed a bar. Resume in order instead of stacking old bars.
     nextAt = Math.max(nextAt, context.currentTime + 0.005);
-    const gains = buffers.map((audio, i) => source(audio, gainOf(part, i), nextAt));
-    // Keep the harmony we actually scheduled, even if a bar is edited while sounding.
-    pending.push({ at: nextAt, seconds, section, bar, number, lap, bpm, gains, chords: part.bars[bar] });
+    const voices = buffers.map((audio, i) => source(audio, gainOf(part, i), nextAt));
+    // Keep what is really playing, even if the user picks a different
+    // tempo, meter or take while this bar is in progress.
+    pending.push({ at: nextAt, seconds, section, bar, number, lap, bpm, voices, chords: part.bars[bar], plan });
     nextAt += seconds;
-    number++;
-    if (++bar === (span ? span.last + 1 : part.bars.length)) {
-      bar = span?.first ?? 0;
-      if (!span) section++;
-    }
   };
   const tick = () => {
     if (closed) return;
     try {
-      if (section < read().parts.length && nextAt - context.currentTime < 0.28) queue();
+      if (pending.length && nextAt - context.currentTime < 0.28) {
+        const next = after(pending.at(-1));
+        if (next) queue(next);
+      }
       const time = context.currentTime;
       while (pending.length && pending[0].at + pending[0].seconds <= time) pending.shift();
-      if (!pending.length && section === read().parts.length) { close(); done(); return; }
+      if (!pending.length) { close(); done(); return; }
       const now = pending[0];
-      if (!now) return;
       const count = !!countIn && now.number === 0 && time < now.at;
       const elapsed = Math.max(0, time - (count ? start : now.at));
-      const beats = pulses(read().meter);
-      const beat = Math.min(beats - 1, Math.floor(elapsed / now.seconds * beats));
+      const meter = now.plan.meter;
+      const beats = pulses(meter);
+      const beat = Math.min(beats - 1, Math.floor(elapsed / (count ? now.at - start : now.seconds) * beats));
       // Three chords in four beats and four in 6/8 both change between beat markers.
       const chord = count ? 0 : Math.floor(elapsed / now.seconds * now.chords.length);
       const key = `${now.number}/${count}/${beat}/${chord}/${pending.length}`;
       if (key === lastBeat) return;
       lastBeat = key;
-      position({ section: now.section, bar: now.bar, number: now.number, lap: now.lap, bpm: now.bpm, count, beat,
-        chord, chords: now.chords, queued: pending[1]?.chords });
+      position({ section: now.section, bar: now.bar, number: now.number, lap: now.lap,
+        bpm: count ? countBpm : now.bpm, meter, count, beat, chord, chords: now.chords, queued: pending[1]?.chords }, now.plan);
+    } catch { fail("audio"); }
+  };
+  // A change during the look-ahead window can still land on the downbeat.
+  // Leave the active bar and the count-in click untouched.
+  const refresh = () => {
+    if (closed || !pending.length) return;
+    try {
+      const prepared = pending.at(-1);
+      if (prepared.at - context.currentTime >= 0.08 && (pending.length > 1 || prepared.number === 0)) {
+        const target = pending.length > 1 ? after(pending.at(-2)) : first;
+        if (target) queue(target, prepared);
+        else cancel(prepared);
+      }
+      lastBeat = null;
+      tick();
     } catch { fail("audio"); }
   };
   const begin = async () => {
@@ -289,14 +323,15 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
       } else await awake;
       if (closed) return;
       const plan = read();
-      const count = countIn && renderBar(drums(plan.meter, plan.parts[section], bar), span?.initial ?? plan.bpm, true);
+      countBpm = span?.step ? span.initial : plan.bpm;
+      const count = countIn && renderBar(drums(plan.meter, plan.parts[firstSection], first.bar), countBpm, true);
       start = context.currentTime + 0.06;
       nextAt = start;
       if (count) {
         source(buffer(count), 0.85, start);
         nextAt += count.length / RATE;
       }
-      queue();
+      queue(first);
       timer = setInterval(tick, 35);
       tick();
     } catch { fail("audio"); }
@@ -306,10 +341,20 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
   return {
     close,
     volume: setVolume,
+    refresh,
+    repeat(on) {
+      if (closed || span || repeat === on) return repeat;
+      const section = pending[0]?.section;
+      repeat = on;
+      refresh();
+      // Avoid accidentally trapping the *next* section if the touch was late.
+      if (on && pending.some((entry) => entry.section !== section)) repeat = false;
+      return repeat;
+    },
     mix() {
       for (const queued of pending) {
         const part = read().parts[queued.section];
-        queued.gains.forEach((gain, i) => gain.setTargetAtTime(gainOf(part, i), context.currentTime, 0.015));
+        queued.voices.forEach(({ gain }, i) => gain.setTargetAtTime(gainOf(part, i), context.currentTime, 0.015));
       }
     },
   };

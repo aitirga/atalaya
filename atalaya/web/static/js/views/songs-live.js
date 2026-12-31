@@ -2,7 +2,7 @@
 // server's side is songs/live.py; the page the others see, songbook/book.js. With room for it, on an iPad or a
 // computer, whoever leads has the whole screen for the song, the controls and what is asked for (songs-panel.js).
 
-import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, render, useCallback, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Performance } from "./song-performance.js";
 import { useLiveBacking } from "./song-transport.js";
 import { listen, useAwake } from "../../songbook/follow.js";
@@ -101,12 +101,12 @@ function useTurn(song, live, send, scroller) {
 }
 
 /** The tone of what is sung and what is known of its chords. */
-function Tools({ song, live, notation, home, send, leave, ear }) {
+function Tools({ song, live, notation, home, send, leave, rhythm }) {
   const [said, look] = readiness(song, live.playing.includes(song.id));
   return html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
     ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
     ${said !== "Lista" && html`<span class=${`sg-tag${look ? " warn" : ""}`}>${said.replace("Lista, ", "").replace(/^./, (one) => one.toUpperCase())}</span>`}
-    ${ear && html`<${Rhythm} key=${song.id} id=${song.id} ear=${ear} />`}
+    ${rhythm}
     <a class="btn small" href=${`${home}/${song.id}/directo`} onClick=${leave}><${Icon} name="pen" />Editar</a></div>`;
 }
 
@@ -134,25 +134,48 @@ function useMoving({ send, ...where }) {
   return [roll, { ...ear, toggle: () => { if (roll.on) roll.toggle(); ear.toggle(); } }];
 }
 
-/** On a phone: the song in the page, with the controls at its foot. */
-function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
+// Keep each audio owner mounted while its controls move between the tablet
+// and phone layouts. Reparent the existing DOM just as the sheet portal does.
+function useSlot(content) {
+  const [host] = useState(() => {
+    const node = document.createElement("div");
+    node.style.display = "contents";
+    return node;
+  });
+  const attach = useCallback((element) => { if (element) element.append(host); }, []);
+  useLayoutEffect(() => { render(content, host); });
+  useLayoutEffect(() => () => { render(null, host); host.remove(); }, []);
+  return content && html`<div style="display: contents" ref=${attach}></div>`;
+}
+
+// This boundary is keyed by song, never by screen width. The rehearsal,
+// temporary mix, microphone and autoscroll all belong to this one leader.
+function Leader({ song, live, notation, send, returned, room, draw }) {
   const paper = useRef(null);
   const backing = useLiveBacking(song.id);
   const scroller = () => paper.current?.firstElementChild;
   useTurn(song, live, send, scroller);
   const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => paper.current?.querySelector(".sb-sheet"), inset: [10, 14] });
+  const stand = useSlot(html`<${Performance} song=${song} live=${live} notation=${notation} box=${paper}
+    returned=${returned} ear=${ear} roll=${roll} backing=${backing} room=${room} />`);
+  const rhythm = useSlot(backing.on ? html`<${Rhythm} id=${song.id} ear=${ear} compact=${!room} />` : null);
+  return draw({ paper, ear, roll, stand, rhythm });
+}
+
+/** On a phone: the song in the page, with the controls at its foot. */
+function Singing({ song, number, live, notation, home, send, back, leave, paper, ear, roll, stand, rhythm }) {
   useEffect(() => {
-    paper.current?.closest(".sl-now").scrollIntoView({ block: "start" });
+    paper.current?.closest(".sl-now")?.scrollIntoView({ block: "start" });
   }, [song.id]);
   const waiting = live.wanted.length;
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${number}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button></div>
-    <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(scroller()?.scrollTop || 0)} />
-    <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${paper} returned=${returned} ear=${ear} roll=${roll} backing=${backing} />
+    <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(paper.current?.firstElementChild?.scrollTop || 0)} />
+    ${stand}
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-    ${backing.on && html`<${Rhythm} key=${song.id} id=${song.id} ear=${ear} compact />`}
+    ${rhythm}
     <${Listen} ear=${ear} />
     ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
     <button type="button" class="sl-next" aria-label=${live.next ? "Canción siguiente" : "No quedan más"} disabled=${!live.next} onClick=${() => send({ song: live.next })}><span>${live.next ? "Canción siguiente" : "No quedan más"}</span><${Icon} name="next" /></button>
@@ -161,7 +184,6 @@ function Singing({ song, number, live, notation, home, send, back, leave, return
 
 const ROOM = "(min-width: 700px)"; // an iPad, also the small one held upright
 const BESIDE = "(min-width: 1000px)"; // the list fits beside the song
-
 
 function useMedia(query) {
   const [on, setOn] = useState(() => matchMedia(query).matches);
@@ -176,12 +198,7 @@ function useMedia(query) {
 }
 
 /** An iPad on the piano: nothing but the song, what it is led with, and the list. */
-function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, returned }) {
-  const box = useRef(null);
-  const backing = useLiveBacking(song?.id);
-  const scroller = () => box.current?.firstElementChild;
-  useTurn(song, live, send, scroller);
-  const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => box.current?.querySelector(".sb-sheet"), inset: [10, 14] });
+function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, paper, ear, roll, stand, rhythm }) {
   const beside = useMedia(BESIDE);
   const [more, setMore] = useState(false);
   const list = !song || open;
@@ -205,8 +222,8 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
     <main class="sv-song">
       ${song
-        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} ear=${backing.on && ear} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
-            <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${box} returned=${returned} ear=${ear} roll=${roll} backing=${backing} />`
+        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} rhythm=${rhythm} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(paper.current?.firstElementChild?.scrollTop || 0)} /></div>
+            ${stand}`
         : html`<div class="sv-idle">
             ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}
             <h2>${live.sung.length || live.trail.length ? "¿Cuál es la siguiente?" : "¿Con cuál empezamos?"}</h2>
@@ -300,30 +317,33 @@ export function LiveTab({ data, load, home, edited, editor }) {
     ${looked && live.mine && html`<${Peek} song=${looked} live=${live} notation=${data.book.notation} home=${home} send=${send} onClose=${() => setPeek(null)} />`}
     ${code && data.share && html`<${Sheet} title="Escanea para seguir las canciones" onClose=${() => setCode(false)}><div class="sl-code"><img class="sg-qr" src=${data.share.qr} alt="QR del cancionero" /></div><//>`}`;
   if (editor) return html`<div class="sl-editing">${live.mine && html`<${Editing} song=${edited} live=${live} notation=${data.book.notation} home=${home} send=${send} />`}${editor}<${Portal}>${extras}<//></div>`;
-  if (live.mine && room) return html`<${Portal}><${Stage} ...${shown} tv=${tv} share=${data.share} onCode=${() => setCode(true)} onPeek=${(one) => setPeek(one.id)} stop=${stop} open=${open} setOpen=${setOpen} />${extras}<//>`;
-  return html`<div class="sg-live">
-    <div class="card sl-top">
-      <i class="sl-dot"></i>
-      <div><b>${live.mine ? "Diriges tú" : `Dirige ${live.by}`}</b><small>${followers(live)}</small></div>
-      <div class="sl-acts">
-        <button type="button" class="btn small" onClick=${() => setCode(true)}><${Icon} name="qr" />QR</button>
-        ${tv !== null && live.mine && html`<button type="button" class=${`btn small${tv === "on" ? " on" : ""}`} aria-pressed=${String(tv === "on")} disabled=${tv === "opening"} onClick=${() => send({ on: tv !== "on" }, "/live/tv")}><${Icon} name="tv" />${tv === "opening" ? "Abriendo…" : "Tele"}</button>`}
-        <a class="btn small" href="cancionero#tv" target="_blank" rel="noopener" aria-label="Abrir la pantalla grande aquí"><${Icon} name="expand" /></a>
-        ${live.mine
-          ? html`<${Sure} class="btn small quiet" icon="stop" ask="¿Seguro?" run=${stop}>Terminar<//>`
-          : html`<${Sure} class="btn small" icon="users" ask=${`Ahora dirige ${live.by}. ¿Seguir tú?`} run=${() => send({ on: true })}>Dirigir yo<//>`}
+  const draw = (player = {}) => {
+    if (live.mine && room) return html`<${Portal}><${Stage} ...${shown} ...${player} tv=${tv} share=${data.share} onCode=${() => setCode(true)} onPeek=${(one) => setPeek(one.id)} stop=${stop} open=${open} setOpen=${setOpen} />${extras}<//>`;
+    return html`<div class="sg-live">
+      <div class="card sl-top">
+        <i class="sl-dot"></i>
+        <div><b>${live.mine ? "Diriges tú" : `Dirige ${live.by}`}</b><small>${followers(live)}</small></div>
+        <div class="sl-acts">
+          <button type="button" class="btn small" onClick=${() => setCode(true)}><${Icon} name="qr" />QR</button>
+          ${tv !== null && live.mine && html`<button type="button" class=${`btn small${tv === "on" ? " on" : ""}`} aria-pressed=${String(tv === "on")} disabled=${tv === "opening"} onClick=${() => send({ on: tv !== "on" }, "/live/tv")}><${Icon} name="tv" />${tv === "opening" ? "Abriendo…" : "Tele"}</button>`}
+          <a class="btn small" href="cancionero#tv" target="_blank" rel="noopener" aria-label="Abrir la pantalla grande aquí"><${Icon} name="expand" /></a>
+          ${live.mine
+            ? html`<${Sure} class="btn small quiet" icon="stop" ask="¿Seguro?" run=${stop}>Terminar<//>`
+            : html`<${Sure} class="btn small" icon="users" ask=${`Ahora dirige ${live.by}. ¿Seguir tú?`} run=${() => send({ on: true })}>Dirigir yo<//>`}
+        </div>
+        ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
       </div>
-      ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
-    </div>
-    ${!live.mine
-      ? html`<div class="card sg-box"><h3>${song ? song.title : `${live.by} elige la próxima`}</h3>${song && html`<${SongSheet} song=${song} notation=${data.book.notation} now=${live.section} chords=${false} />`}</div>`
-      : html`<div class=${`sl-main${song && !choosing ? " singing" : ""}`}>
-          ${song && html`<div class="sl-stage"><${Singing} ...${shown} back=${() => { setChoosing(true); scrollTo({ top: 0 }); }} /></div>`}
-          <div class="sl-side">${song && html`<button type="button" class="btn" onClick=${() => setChoosing(false)}><${Icon} name="note" />Volver a «${song.title}»</button>`}
-            <div class="card sg-box"><${Panel} ...${shown} onPeek=${(one) => setPeek(one.id)} /></div>
-            ${live.sung.length + live.no.length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => send({ fresh: true })}><${Icon} name="refresh" />Quitar las marcas de «Cantada» y «Hoy no»</button>`}
-            ${song && html`<button type="button" class="btn small quiet" onClick=${() => send({ song: null })}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}</div>
-        </div>`}
-    <${Portal}>${extras}<//>
-  </div>`;
+      ${!live.mine
+        ? html`<div class="card sg-box"><h3>${song ? song.title : `${live.by} elige la próxima`}</h3>${song && html`<${SongSheet} song=${song} notation=${data.book.notation} now=${live.section} chords=${false} />`}</div>`
+        : html`<div class=${`sl-main${song && !choosing ? " singing" : ""}`}>
+            ${song && html`<div class="sl-stage"><${Singing} ...${shown} ...${player} back=${() => { setChoosing(true); scrollTo({ top: 0 }); }} /></div>`}
+            <div class="sl-side">${song && html`<button type="button" class="btn" onClick=${() => setChoosing(false)}><${Icon} name="note" />Volver a «${song.title}»</button>`}
+              <div class="card sg-box"><${Panel} ...${shown} onPeek=${(one) => setPeek(one.id)} /></div>
+              ${live.sung.length + live.no.length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => send({ fresh: true })}><${Icon} name="refresh" />Quitar las marcas de «Cantada» y «Hoy no»</button>`}
+              ${song && html`<button type="button" class="btn small quiet" onClick=${() => send({ song: null })}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}</div>
+          </div>`}
+      <${Portal}>${extras}<//>
+    </div>`;
+  };
+  return live.mine && song ? html`<${Leader} key=${song.id} ...${shown} room=${room} draw=${draw} />` : draw();
 }

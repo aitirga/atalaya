@@ -28,6 +28,16 @@ export const STYLES = [
   style("folk", "Folk", "6/8", 98, "200201 001100 210211", "201200", "201211", "fifth", "strum"),
   style("slow-six", "Balada en seis", "6/8", 62, "200100 000100 101101", "200100", "211110", "root", "pick"),
   style("blues", "Blues", "6/8", 84, "201100 000201 201201", "201201", "100201", "connect", "strum"),
+  style("rumba", "Rumba", "4/4", 106, "20001001 00120010 21011021", "20010021", "10121021", "fifth", "strum"),
+  style("bolero", "Bolero", "4/4", 78, "20000010 01001001 10111011", "20010020", "10111011", "connect", "pick"),
+  style("cumbia", "Cumbia", "4/4", 96, "20002010 00100011 12101210", "20012001", "01020101", "fifth", "strum"),
+  style("bachata", "Bachata", "4/4", 124, "20001010 00100021 20112011", "20102001", "21010121", "octave", "pick"),
+  style("son", "Son", "4/4", 100, "10010020 20010010 10121010", "20010020", "01021012", "connect", "pick"),
+  style("salsa", "Salsa", "4/4", 144, "10020010 00101001 21101211", "20020010", "10120110", "fifth", "strum"),
+  style("ranchera", "Ranchera", "3/4", 114, "200010 002010 101021", "200100", "002011", "fifth", "strum"),
+  style("mazurka", "Mazurca", "3/4", 126, "100020 002001 102011", "100020", "011020", "octave", "strum"),
+  style("jota", "Jota", "6/8", 112, "200210 001001 201211", "200201", "201021", "fifth", "strum"),
+  style("gospel", "Góspel", "6/8", 72, "201010 000201 111211", "200110", "210110", "connect", "pick"),
 ];
 
 export const stylesFor = (meter) => STYLES.filter((one) => one.meter === meter);
@@ -75,18 +85,54 @@ export function arrangePart(part, style, settings = {}) {
   }
   const band = group === "band", soft = ["intro", "bridge", "end"].includes(part.kind);
   const on = group === "keep" ? part.on : [true, group !== "drums", band, band && !soft, band && soft];
-  return { ...part, style: style.id, on, bass, fills, swing: style.meter === "6/8" ? 50 : swing,
+  return { ...part, style: style.id, on, bass, fills, ...(settings.vary != null && { vary: settings.vary }),
+    swing: style.meter === "6/8" ? 50 : swing,
     guitar: style.guitar, rows: styleRows(style, energy) };
 }
 
-// Only vary the final pulse. A manually silent voice stays silent.
-export function drumRows(part, bar, meter) {
-  const rows = part.rows.slice(0, 3);
-  if (!part.fills || part.bars.length < 2) return rows;
-  const last = bar === part.bars.length - 1;
-  if (!last && (bar + 1) % 4) return rows;
+// Keep the target's form, harmony and gain unless the musician explicitly
+// asks for the original levels. A named base never carries a song identity.
+export function applyBase(part, base, settings = {}) {
+  const { pattern } = base;
+  const { keepTracks, useLevels, swing = pattern.swing, bass = pattern.bass, fills = pattern.fills, vary = pattern.vary } = settings;
+  const { style, ...target } = part;
+  return { ...target, ...pattern, swing, bass, fills, vary, on: keepTracks ? part.on : pattern.on,
+    levels: useLevels ? pattern.levels : part.levels };
+}
+
+export const samePattern = (one, other) => one.guitar === other.guitar &&
+  (one.bass ?? "root") === (other.bass ?? "root") && (one.swing ?? 50) === (other.swing ?? 50) &&
+  !!one.fills === !!other.fills && !!one.vary === !!other.vary &&
+  (one.rows === other.rows || one.rows.every((row, i) => row === other.rows[i]));
+
+// The grid is the first bar of the phrase. On bars two and four the bass
+// and kick answer together and the guitar takes the other offbeat. Preserve
+// strong accents, rests before the first hit and fully silent voices.
+export function phraseRows(part, bar, meter) {
+  if ((!part.vary && !part.fills) || part.bars.length < 2) return part.rows;
+  const rows = part.rows.slice();
   const group = meter === "6/8" ? 3 : 2;
+  const last = bar === part.bars.length - 1;
+  const fourth = (bar + 1) % 4 === 0;
+  if (part.vary && bar % 2) {
+    const tail = rows[0].length - 1;
+    const pickup = fourth ? tail - group : tail;
+    const answer = fourth ? tail : tail - group;
+    const accent = (track, at) => {
+      const row = rows[track], first = row.search(/[12]/);
+      if (first < 0 || first >= at || row[at] === "2") return;
+      const hit = row[at] === "1" ? "2" : "1";
+      rows[track] = row.slice(0, at) + hit + row.slice(at + 1);
+    };
+    accent(0, pickup);
+    accent(3, pickup);
+    accent(4, answer);
+    accent(2, answer);
+  }
+  if (!part.fills || !last && !fourth) return rows;
   if (/[^0]/.test(rows[1])) rows[1] = rows[1].slice(0, -group) + (last ? group === 3 ? "112" : "12" : group === 3 ? "211" : "21");
   if (/[^0]/.test(rows[2])) rows[2] = rows[2].slice(0, -1) + (last ? "0" : "2");
   return rows;
 }
+
+export const drumRows = (part, bar, meter) => phraseRows(part, bar, meter).slice(0, 3);

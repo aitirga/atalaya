@@ -26,6 +26,8 @@ import { songsApi } from "./songs.js";
 export const NAMES = [{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }];
 const TOGETHER_MS = 1200; // letters typed in a row are undone at once
 const STEPS = 200; // how far back one can undo
+const MAX_CHORDS = 40; // per line in songs/music.py
+const tooMany = () => toast("Caben 40 acordes por línea. Pon los siguientes en otra línea.");
 const editable = ({ title, author, key = "", trans = "", capo, sections, doubts, source = null }) => ({ title, author, key, trans, capo, sections, doubts, source });
 
 /** The song being edited, with undo and a save that follows every change (songs-saver.js). */
@@ -169,11 +171,12 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
   const box = chip.getBoundingClientRect();
   const x0 = event.clientX;
   const y0 = event.clientY;
+  const threshold = event.pointerType === "touch" ? 9 : 5;
   const chipX = box.left + scrollX + parseFloat(getComputedStyle(chip).paddingLeft);
   const chipY = box.top + box.height / 2 + scrollY;
   const scroll0 = scrollY;
   const pane = sheet.closest(".sv-paper");
-  const pane0 = pane?.scrollTop ?? 0;
+  let pane0, left0;
   let finished = false;
   let lines = null;
   let bubble = null;
@@ -184,14 +187,27 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
   let now = event;
   chip.setPointerCapture(event.pointerId);
 
+  // Measure individual letters only as their lines scroll into the paper.
+  // Store every measurement in the coordinates at the start of the drag.
+  const measure = (element, dx, dy) => {
+    const { s, l } = lineOf(element);
+    const { text, chords } = song.sections[s].lines[l];
+    const taken = new Set(chords.filter((_, i) => s !== from.s || l !== from.l || i !== from.index).map((one) => one.at));
+    const beats = new Set(syllables(text).map((one) => one.start));
+    const spots = onLetters(spotsOf(element), text).filter(({ at }) => at === text.length || !taken.has(at));
+    for (const spot of spots) {
+      spot.x += dx;
+      spot.top += dy;
+      spot.bottom += dy;
+    }
+    return { s, l, spots, beats, text };
+  };
   const begin = () => {
+    pane0 = pane?.scrollTop ?? 0;
+    left0 = pane?.scrollLeft ?? 0;
     lines = [...sheet.querySelectorAll(".sb-line")].map((element) => {
-      const { s, l } = lineOf(element);
-      const { text, chords } = song.sections[s].lines[l];
-      const taken = new Set(chords.filter((_, i) => s !== from.s || l !== from.l || i !== from.index).map((one) => one.at));
-      const beats = new Set(syllables(text).map((one) => one.start));
-      const spots = onLetters(spotsOf(element), text).filter(({ at }) => at === text.length || !taken.has(at));
-      return { s, l, spots, beats, text };
+      const { top, bottom } = element.getBoundingClientRect();
+      return { element, top: top + scrollY, bottom: bottom + scrollY };
     });
     bubble = document.createElement("div");
     bubble.className = "se-bubble";
@@ -211,19 +227,32 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
     roll();
   };
   const place = () => {
-    const x = chipX + now.clientX - x0 + (pane?.scrollLeft || 0);
+    const horizontal = (pane?.scrollLeft ?? 0) - left0;
+    const x = chipX + now.clientX - x0 + horizontal;
     const shift = (pane?.scrollTop ?? 0) - pane0;
     const y = chipY + now.clientY - y0 + scrollY - scroll0 + shift;
     let best = Infinity;
     const previous = target;
     target = null;
     const bounds = pane?.getBoundingClientRect();
-    if (bounds && (now.clientX < bounds.left - 10 || now.clientX > bounds.right + 10 || now.clientY < bounds.top - 30 || now.clientY > bounds.bottom + 30)) {
+    if (bounds && (now.clientX < bounds.left || now.clientX > bounds.right || now.clientY < bounds.top || now.clientY > bounds.bottom)) {
+      edge = 0;
       mark.hidden = bubble.hidden = true;
       return;
     }
-    for (const { s, l, spots, beats, text } of lines) {
+    const top = Math.max(0, bounds?.top ?? 0) + scrollY + shift;
+    const bottom = Math.min(innerHeight, bounds?.bottom ?? innerHeight) + scrollY + shift;
+    // Test the nearest line first. Even a syllable snap (-5) and hysteresis
+    // (-2) can't pull a remote line past a close hit under the finger.
+    const distance = (line) => Math.max(0, line.top - y, y - line.bottom);
+    const visible = lines.filter((line) => line.bottom >= top && line.top <= bottom);
+    visible.sort((a, b) => distance(a) - distance(b));
+    for (const line of visible) {
+      const lane = (line.bottom - line.top) * 0.55;
+      if (Math.max(line.top - lane - y, y - line.bottom) * 3 - 7 > best) continue;
+      const { s, l, spots, beats, text } = line.points ??= measure(line.element, horizontal, shift);
       for (const spot of spots) {
+        if (spot.bottom < top || spot.top > bottom) continue;
         const lane = (spot.bottom - spot.top) * 0.55;
         const dy = Math.max(0, spot.top - lane - y, y - spot.bottom + 3);
         const dx = Math.abs(x - spot.x);
@@ -240,10 +269,12 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
     mark.hidden = bubble.hidden = !target;
     if (!target) return;
     const { spot } = target;
-    mark.style.cssText = `transform:translate(${spot.x - 1}px,${spot.top - shift}px);height:${spot.bottom - spot.top}px`;
-    const text = song.sections[target.s].lines[target.l].text;
-    const [before, letter, after] = around(text, spot.at);
-    bubble.lastChild.replaceChildren(before, Object.assign(document.createElement("mark"), { textContent: letter }), after);
+    mark.style.cssText = `transform:translate(${spot.x - horizontal - 1}px,${spot.top - shift}px);height:${spot.bottom - spot.top}px`;
+    if (previous?.spot !== spot) {
+      const text = song.sections[target.s].lines[target.l].text;
+      const [before, letter, after] = around(text, spot.at);
+      bubble.lastChild.replaceChildren(before, Object.assign(document.createElement("mark"), { textContent: letter }), after);
+    }
     const half = bubble.offsetWidth / 2;
     const left = Math.min(innerWidth - half - 8, Math.max(half + 8, now.clientX));
     bubble.style.transform = `translate(${left - half}px,${Math.max(8, now.clientY - bubble.offsetHeight - (now.pointerType === "mouse" ? 22 : 46))}px)`;
@@ -252,7 +283,7 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
     if (next.pointerId !== event.pointerId) return;
     now = next;
     if (!lines) {
-      if (Math.hypot(next.clientX - x0, next.clientY - y0) < (event.pointerType === "touch" ? 9 : 5)) return;
+      if (Math.hypot(next.clientX - x0, next.clientY - y0) < threshold) return;
       begin();
     }
     const bounds = pane?.getBoundingClientRect();
@@ -268,9 +299,14 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
     chip.removeEventListener("lostpointercapture", end);
     removeEventListener("keydown", cancel);
     removeEventListener("blur", end);
+    removeEventListener("resize", end);
+    removeEventListener("pagehide", end);
     if (chip.hasPointerCapture(event.pointerId)) chip.releasePointerCapture(event.pointerId);
-    if (!lines) return last.type === "pointerup" && onTap(from);
+    if (!lines) return last.type === "pointerup" && Math.hypot(last.clientX - x0, last.clientY - y0) < threshold && onTap(from);
     cancelAnimationFrame(frame);
+    // Safari can coalesce the last move into pointerup. Never accept a stale
+    // target when the finger has already left the sheet.
+    if (last.type === "pointerup") { now = last; place(); }
     bubble.remove();
     mark.remove();
     chip.classList.remove("carried");
@@ -280,6 +316,8 @@ function carry(event, { chip, sheet, song, label, onDrop, onTap }) {
   const cancel = (key) => { if (key.key === "Escape") end(key); };
   addEventListener("keydown", cancel);
   addEventListener("blur", end);
+  addEventListener("resize", end);
+  addEventListener("pagehide", end);
   chip.addEventListener("lostpointercapture", end);
   chip.addEventListener("pointermove", move);
   chip.addEventListener("pointerup", end);
@@ -303,7 +341,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
   const sheet = useRef(null);
   const cancel = useRef(null);
   const ignore = useRef(false);
-  useEffect(() => () => cancel.current?.(), []);
+  useEffect(() => () => cancel.current?.(), [song]);
   const tap = (where) => {
     const chord = song.sections[where.s].lines[where.l].chords[where.index];
     const same = selection?.s === where.s && selection.l === where.l && selection.index === where.index;
@@ -321,6 +359,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       chip, sheet: sheet.current, song, label: chip.textContent,
       onTap: tap,
       onDrop: (from, to) => {
+        if ((from.s !== to.s || from.l !== to.l) && song.sections[to.s].lines[to.l].chords.length >= MAX_CHORDS) return tooMany();
         const [next, index] = moveChord(song, from, to);
         if (next !== song) change(next, to.s);
         onSelect({ s: to.s, l: to.l, index });
@@ -580,6 +619,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
     onSelect(left.find((one) => one.s > s || (one.s === s && (one.l > l || (one.l === l && one.index > index)))) || left[0] || null);
   };
   const set = (name) => {
+    if (!chord && line.chords.length >= MAX_CHORDS) return tooMany();
     hear(name);
     if (side === "or") return change(editChord(song, s, l, index, { or: name === chord.name ? undefined : name }));
     if (chord?.doubt) return settle({ name });
@@ -639,6 +679,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
   const write = () => {
     const many = line.text ? [] : readChords(typed);
     if (many.length > 1) { // "C G Am F": one after another
+      if (line.chords.length + many.length - (chord ? 1 : 0) > MAX_CHORDS) return tooMany();
       const chords = many.map((name) => ({ at: 0, name }));
       const place = chord ? index : line.chords.length;
       change(withLine(song, s, l, (now) => ({ ...now, chords: [...now.chords.slice(0, place), ...chords, ...now.chords.slice(chord ? place + 1 : place)] })));

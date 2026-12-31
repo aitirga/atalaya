@@ -3,13 +3,14 @@ import test from "node:test";
 
 import {
   MAX_BARS, MAX_PARTS, PART_BARS, TRACKS, barCount, brief, changeMeter, cleanName, copyPart, duration,
-  fromSheet, localChoices, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, sheetCues, splitPart, validPlan,
+  fromSheet, localChoices, mixPlan, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, sheetCues, splitPart, validPlan,
 } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { findBar, followEdits, linkSheet } from "../../atalaya/web/static/js/songs-cues.js";
 import { audible, bassNote, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
+import { MAX_BASES, makeBase, readBases } from "../../atalaya/web/static/js/songs-bases.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
 import { PATTERNS, RATE, renderBar, retirePlayback, swungStep } from "../../atalaya/web/static/js/songs-rhythm.js";
-import { BASSES, STYLES, arrangePart, drumRows, intensityOf, styleOf, styleRows, stylesFor } from "../../atalaya/web/static/js/songs-styles.js";
+import { BASSES, STYLES, applyBase, arrangePart, drumRows, intensityOf, phraseRows, styleOf, styleRows, stylesFor } from "../../atalaya/web/static/js/songs-styles.js";
 import { notesOf } from "../../atalaya/web/static/songbook/model.js";
 
 const song = {
@@ -171,8 +172,8 @@ test("local generation always contrasts its two proposals and alters only select
 });
 
 test("each preset is playable at every intensity without touching the song, gains or unselected channels", () => {
-  assert.equal(new Set(STYLES.map((style) => style.id)).size, 16);
-  assert.deepEqual(["4/4", "3/4", "6/8"].map((meter) => stylesFor(meter).length), [9, 3, 4]);
+  assert.equal(new Set(STYLES.map((style) => style.id)).size, 26);
+  assert.deepEqual(["4/4", "3/4", "6/8"].map((meter) => stylesFor(meter).length), [15, 5, 6]);
   const original = band().parts[0];
   original.on[0] = false;
   original.levels[3] = 0;
@@ -214,11 +215,11 @@ test("each preset is playable at every intensity without touching the song, gain
 test("new fields are optional, are part of the arrangement history and survive only compatible meter changes", () => {
   const original = band(), part = original.parts[0];
   const changed = (patch) => ({ ...original, parts: [{ ...part, ...patch }] });
-  for (const patch of [{ style: "pop" }, { bass: "octave" }, { swing: 65 }, { fills: false }]) {
+  for (const patch of [{ style: "pop" }, { bass: "octave" }, { swing: 65 }, { fills: false }, { vary: true }]) {
     assert.ok(!samePlan(original, changed(patch)));
     assert.ok(validPlan(changed(patch)));
   }
-  for (const patch of [{ style: {} }, { bass: "wrong" }, { swing: 70 }, { swing: 51.4 }, { fills: 1 }]) {
+  for (const patch of [{ style: {} }, { bass: "wrong" }, { swing: 70 }, { swing: 51.4 }, { fills: 1 }, { vary: 1 }]) {
     assert.ok(!validPlan(changed(patch)));
   }
   const compound = changeMeter(changed({ style: "swing", bass: "connect", swing: 66 }), "6/8");
@@ -244,6 +245,80 @@ test("swing delays only offbeats and generated fills respect the meter, muted vo
     assert.deepEqual(renderBar(style, 120, true), renderBar(straight, 120, true));
     if (style.swing > 50) assert.notDeepEqual(renderBar(style, 120), renderBar(straight, 120));
   }
+});
+
+test("the desk and live mixer share channel scope, meter limits and a song-wide tempo", () => {
+  const plan = band(), part = plan.parts[0];
+  plan.parts.push({ ...copyPart(part), kind: "chorus", on: [false, true, true, false, false], levels: [33, 54, 72, 0, 0] });
+  const frozen = structuredClone(plan);
+  const local = mixPlan(plan, 0, { style: "bolero" });
+  assert.equal(local.parts[1], plan.parts[1]);
+  assert.equal(local.parts[0].style, "bolero");
+  assert.equal(mixPlan(plan, 0, { style: "waltz" }), plan);
+  const whole = mixPlan(local, 0, { style: "cumbia" }, true);
+  assert.ok(whole.parts.every((one) => one.style === "cumbia"));
+  assert.notDeepEqual(whole.parts[0].rows, whole.parts[1].rows);
+  assert.deepEqual(whole.parts[1].levels, plan.parts[1].levels);
+  const levels = [...part.levels];
+  levels[1] = 18;
+  const changed = mixPlan(whole, 0, { levels }, true);
+  assert.deepEqual(changed.parts[1].levels, [33, 18, 72, 0, 0]);
+  assert.deepEqual(changed.parts[1].on, plan.parts[1].on);
+  for (const bpm of [44, 58.2, 201]) assert.equal(mixPlan(plan, 0, { bpm }), plan);
+  assert.equal(mixPlan(plan, 0, { bpm: 107 }).bpm, 107);
+  assert.deepEqual(plan, frozen);
+});
+
+test("alternating phrases leave the written grid, strong hits, silent voices and long layers alone", () => {
+  for (const style of STYLES) {
+    const part = arrangePart({ ...band().parts[0], bars: Array(8).fill(["C"]) }, style, { vary: true, fills: false });
+    const grid = [...part.rows];
+    for (let bar = 0; bar < 8; bar++) {
+      const rows = phraseRows(part, bar, style.meter);
+      if (bar % 2 === 0) assert.deepEqual(rows, grid);
+      else assert.notDeepEqual(rows, grid, style.name);
+      assert.deepEqual(rows.slice(5), grid.slice(5));
+      for (const [i, row] of grid.entries()) {
+        assert.equal(row.search(/[12]/), rows[i].search(/[12]/));
+        for (const [j, value] of [...row].entries()) if (value === "2") assert.equal(rows[i][j], "2");
+      }
+      assert.deepEqual(rows, phraseRows(part, bar % 4, style.meter));
+      assert.deepEqual(phraseRows({ ...part, vary: false }, bar, style.meter), grid);
+    }
+    assert.deepEqual(part.rows, grid);
+    const muted = grid.map((row) => "0".repeat(row.length));
+    assert.deepEqual(phraseRows({ ...part, rows: muted, fills: true }, 7, style.meter), muted);
+  }
+});
+
+test("personal bases are bounded, clean and portable without the source chart or private identifiers", () => {
+  const plan = band(), part = plan.parts[0];
+  part.name = "Private verse";
+  part.vary = true;
+  const saved = makeBase("  Mi    base   ", plan, part);
+  assert.equal(saved.name, "Mi base");
+  assert.doesNotMatch(JSON.stringify(saved), /Private verse|bars|g7|id"|Dm/i);
+  const unsafe = { ...saved, malware: "x", pattern: { ...part, levels: [...part.levels] } };
+  const broken = { ...saved, pattern: { ...part, levels: [0] } };
+  assert.deepEqual(readBases(JSON.stringify([broken, unsafe, saved, { ...saved, name: "mi base" }])), [saved]);
+  assert.equal(readBases(JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ ...saved, name: `Test ${i}` })))).length, MAX_BASES);
+  for (const raw of ["", "xxx", null, "{}", "[]", '[{"name":0}]', "0".repeat(90000)]) assert.deepEqual(readBases(raw), []);
+  part.levels[3] = 100;
+  part.rows[0] = "00000000";
+  const target = arrangePart(newPart(PATTERNS[0]), STYLES[0], { group: "drums" });
+  const next = applyBase(target, saved);
+  assert.equal(next.id, target.id);
+  assert.equal(next.bars, target.bars);
+  assert.equal(next.name, target.name);
+  assert.equal(next.style, undefined);
+  assert.equal(next.on, saved.pattern.on);
+  assert.equal(next.levels, target.levels);
+  const kept = applyBase(target, saved, { useLevels: true, keepTracks: true });
+  assert.equal(kept.on, target.on);
+  assert.equal(kept.levels, saved.pattern.levels);
+  assert.notEqual(kept.levels[3], 100);
+  assert.notEqual(kept.rows[0], "00000000");
+  assert.ok(validPlan({ ...plan, parts: [next, { ...kept, id: "two" }] }));
 });
 
 test("the bass respects written inversions and connects a repeated bar to its actual destination", async () => {
@@ -357,7 +432,7 @@ test("all meters export exactly the monitored mix in order, even with repeated b
 });
 
 function fakeAudio(t, route = async () => {}) {
-  const audio = { currentTime: 0, closed: 0, scheduled: [], levels: [], allocations: 0 };
+  const audio = { currentTime: 0, closed: 0, scheduled: [], stopped: [], levels: [], allocations: 0 };
   globalThis.AudioContext = class {
     get currentTime() { return audio.currentTime; }
     resume() { return Promise.resolve(); }
@@ -366,7 +441,13 @@ function fakeAudio(t, route = async () => {}) {
     createGain() { return { gain: { setTargetAtTime: (level) => audio.levels.push(level) }, connect() {} }; }
     createWaveShaper() { return { connect() {} }; }
     createBuffer() { audio.allocations++; return { copyToChannel(data) { this.samples = data; } }; }
-    createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); audio.inspect?.(this.buffer); } }; }
+    createBufferSource() {
+      return {
+        connect() {},
+        start(at) { this.at = at; audio.scheduled.push(at); audio.inspect?.(this.buffer); },
+        stop() { audio.stopped.push(this.at); },
+      };
+    }
   };
   t.mock.method(globalThis, "setInterval", (tick) => { audio.tick = tick; return 0; });
   t.after(() => { delete globalThis.AudioContext; });
@@ -467,6 +548,87 @@ test("transport schedules by audio time, changes gain live, advances once and st
   assert.equal(audio.closed, 1);
 });
 
+test("A/B and tempo edits replace only future audio on the same downbeat, even when changing meter", async (t) => {
+  const original = { ...band(), bpm: 120 };
+  const waltz = { ...band(PATTERNS.find((one) => one.meter === "3/4")), bpm: 150 };
+  const six = { ...band(PATTERNS.find((one) => one.meter === "6/8")), bpm: 120 };
+  const audio = fakeAudio(t);
+  let plan = original, at, heard;
+  const player = playBand({ read: () => plan, startId: plan.parts[0].id, loop: true, volume: 0.6,
+    position: (p, source) => { at = p; heard = source; }, failed: assert.fail, done: assert.fail });
+  await new Promise(setImmediate);
+  const tick = (time) => { audio.currentTime = time; audio.tick(); };
+  tick(0.7);
+  plan = waltz;
+  player.refresh();
+  tick(1.86);
+  assert.equal(heard, original);
+  assert.deepEqual([at.bar, at.beat, at.bpm, at.meter, at.queued], [0, 3, 120, "4/4", waltz.parts[0].bars[1]]);
+  plan = six;
+  player.refresh();
+  assert.deepEqual(audio.stopped, Array(5).fill(2.06));
+  assert.deepEqual(audio.scheduled, [...Array(5).fill(0.06), ...Array(10).fill(2.06)]);
+  assert.equal(at.queued, six.parts[0].bars[1]);
+  // Too close to the downbeat to risk synthesizing and replacing the bar.
+  tick(2.04);
+  plan = waltz;
+  player.refresh();
+  tick(2.09);
+  assert.equal(heard, six);
+  assert.deepEqual([at.number, at.bar, at.beat, at.bpm, at.meter], [1, 1, 0, 120, "6/8"]);
+  tick(2.9);
+  tick(3.08);
+  assert.equal(heard, waltz);
+  assert.deepEqual([at.bar, at.bpm, at.meter], [2, 150, "3/4"]);
+  tick(4.12);
+  tick(4.28);
+  assert.deepEqual([at.lap, at.bar, at.bpm], [2, 0, 150]);
+  assert.ok(Math.abs(audio.scheduled.at(-1) - 4.26) < 1e-8);
+  player.close();
+  player.refresh();
+  tick(9);
+  assert.equal(audio.closed, 1);
+  assert.equal(audio.stopped.length, 5);
+  assert.equal(audio.scheduled.length, 25);
+});
+
+test("the leader can hold or release a section on its final bar, even at the end of the song", async (t) => {
+  const plan = { ...band(), bpm: 120 };
+  const part = plan.parts[0];
+  part.bars = [["C"]];
+  plan.parts.push({ ...copyPart(part), bars: [["C/E"]] });
+  const audio = fakeAudio(t);
+  let at, ends = 0;
+  const player = playBand({ read: () => plan, startId: part.id, volume: 1,
+    position: (p) => { at = p; }, failed: assert.fail, done: () => ends++ });
+  await new Promise(setImmediate);
+  const tick = (time) => { audio.currentTime = time; audio.tick(); };
+  tick(1.9);
+  assert.deepEqual(at.queued, ["C/E"]);
+  player.repeat(true);
+  assert.deepEqual(at.queued, ["C"]);
+  tick(2.1);
+  assert.equal(at.section, 0);
+  tick(3.9);
+  player.repeat(false);
+  assert.deepEqual(at.queued, ["C/E"]);
+  tick(4.1);
+  assert.equal(at.section, 1);
+  tick(5.9);
+  assert.equal(at.queued, undefined);
+  player.repeat(true);
+  assert.deepEqual(at.queued, ["C/E"]);
+  tick(6.1);
+  assert.equal(at.number, 3);
+  tick(7.9);
+  player.repeat(false);
+  assert.equal(at.queued, undefined);
+  tick(8.1);
+  assert.equal(ends, 1);
+  assert.equal(audio.closed, 1);
+  assert.equal(audio.stopped.length, 15);
+});
+
 test("the stand follows the sounding chord between beats, including after a live edit", async (t) => {
   const plan = band(PATTERNS.find((one) => one.meter === "6/8"));
   plan.bpm = 120; // two big beats in a one-second bar
@@ -495,6 +657,44 @@ test("the stand follows the sounding chord between beats, including after a live
   audio.tick();
   assert.deepEqual(cursor.queued, ["A"]);
   player.close();
+});
+
+test("alternating accents on identical chords survive both caches and export to the same PCM", async (t) => {
+  const plan = { ...band(), bpm: 120 };
+  const part = arrangePart(plan.parts[0], STYLES[0], { vary: true, fills: false, group: "band" });
+  part.bars = Array(8).fill(["C"]);
+  plan.parts = [part];
+  const reference = part.bars.slice(0, 4).map((_, i) => renderStems(plan, part, i));
+  assert.notDeepEqual(reference[0][1], reference[1][1]);
+  assert.notDeepEqual(reference[0][2], reference[3][2]);
+  const audio = fakeAudio(t);
+  let tracks = 0;
+  audio.inspect = (buffer) => {
+    const expected = reference[Math.floor(tracks / 5) % 4][tracks % 5];
+    assert.deepEqual(buffer.samples, expected);
+    tracks++;
+  };
+  const player = playBand({ read: () => plan, startId: part.id, volume: 1, loop: true,
+    position: () => {}, failed: assert.fail, done: assert.fail });
+  await new Promise(setImmediate);
+  for (let i = 1; i < 8; i++) {
+    audio.currentTime = 2 * i - 0.1;
+    audio.tick();
+    audio.currentTime += 0.2;
+    audio.tick();
+  }
+  player.close();
+  assert.equal(tracks, 40);
+  assert.equal(audio.allocations, 15);
+  const data = Buffer.from(await (await exportBand(plan)).arrayBuffer());
+  let offset = 44;
+  for (let i = 0; i < 8; i++) {
+    for (const sample of mixBar(reference[i % 4], part)) {
+      assert.ok(Math.abs(data.readInt16LE(offset) / 32768 - sample) < 2 / 32768);
+      offset += 2;
+    }
+  }
+  assert.equal(data.length, offset);
 });
 
 test("ten rounds of the workshop allocate only three distinct bars and play the exact five stems", async (t) => {

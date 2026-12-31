@@ -233,7 +233,8 @@ export function useEdition(id, song, rhythm, notation, practice) {
         if (!doc.mounted || doc.rev !== revision || doc.saving || doc.conflict) return;
         remember(id, response, meta);
         doc.ai = response.ai;
-        if (doc.offline) doc.error = "";
+        const wasOffline = doc.offline;
+        if (wasOffline) doc.error = "";
         doc.offline = false;
         doc.delay = 0;
         if (samePlan(doc.plan, response.arrangement) || (doc.unconfirmed && samePlan(doc.unconfirmed, response.arrangement))) {
@@ -241,11 +242,15 @@ export function useEdition(id, song, rhythm, notation, practice) {
           doc.saved = response.arrangement;
           doc.unconfirmed = null;
           keep();
+          if (wasOffline) flush();
           return;
         }
         if (response.rev !== revision) doc.conflict = response;
         else doc.unconfirmed = null;
-        schedule();
+        // The user already waited offline. Don't reset the edit debounce on
+        // every reconnect, especially when both the socket and Wi-Fi return.
+        if (wasOffline && pending()) flush();
+        else schedule();
         show();
       } catch (error) {
         if (error.status && error.status < 500) doc.error = error.message;

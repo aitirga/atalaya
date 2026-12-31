@@ -102,6 +102,7 @@ def clean(raw: Any) -> dict[str, Any]:
         if (
             ("bass" in part and part["bass"] not in BASS)
             or ("fills" in part and type(part["fills"]) is not bool)
+            or ("vary" in part and type(part["vary"]) is not bool)
             or ("swing" in part and not _integer(part["swing"], 50, 50 if raw["meter"] == "6/8" else 67))
             or (
                 "style" in part
@@ -111,7 +112,7 @@ def clean(raw: Any) -> dict[str, Any]:
             raise ValueError("Revisa el estilo, el bajo y el balanceo del arreglo.")
         parts.append(
             {
-                **{key: part[key] for key in ("style", "bass", "swing", "fills") if key in part},
+                **{key: part[key] for key in ("style", "bass", "swing", "fills", "vary") if key in part},
                 "id": ident,
                 "kind": part["kind"],
                 "name": name,

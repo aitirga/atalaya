@@ -2,10 +2,9 @@
 import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { shiftChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
-import { fromSheet, sheetCues } from "../songs-arrangement.js";
+import { fromSheet, mixPlan, sheetCues } from "../songs-arrangement.js";
 import { audible } from "../songs-band.js";
 import { findBar, linkSheet } from "../songs-cues.js";
-import { arrangePart, stylesFor } from "../songs-styles.js";
 import { toast } from "../store.js";
 import { savedForStage } from "./song-edition.js";
 import { PracticeSheet } from "./song-practice-sheet.js";
@@ -19,7 +18,7 @@ function transpose(plan, steps) {
 }
 
 // Remount for each song, so switching songs releases the audio and resets the mix.
-export function Performance({ song, notation, live, box, ear, roll, returned, backing }) {
+export function Performance({ song, notation, live, box, ear, roll, returned, backing, room }) {
   const desk = useRef(null);
   const [wide, setWide] = useState(false);
   const [rhythm] = useState(() => listeningSettings(song.id));
@@ -63,31 +62,15 @@ export function Performance({ song, notation, live, box, ear, roll, returned, ba
     band.setScope("here");
     if (band.playing) band.play(null, { id: plan.parts[at.section].id, bar: at.bar }, true);
   };
-  const apply = (next) => {
+  const apply = (next, requeue = true) => {
+    if (next === plan) return;
     current.current = transpose(next, live.steps);
     setMixed(next);
-    band.mix();
+    band.mix(requeue);
   };
-  const mix = (at, edits, stroke, all) => {
-    if (edits.style) {
-      const style = stylesFor(plan.meter).find((one) => one.id === edits.style);
-      if (style) apply({ ...plan, parts: plan.parts.map((one, i) => all || i === at
-        ? arrangePart(one, style, { group: "keep", adapt: all }) : one) });
-      return;
-    }
-    const key = edits.on ? "on" : "levels";
-    const changed = edits[key].findIndex((value, i) => value !== plan.parts[at][key][i]);
-    if (changed < 0) return;
-    const parts = plan.parts.map((one, i) => {
-      if (i === at) return { ...one, ...edits };
-      if (!all) return one;
-      const values = one[key].slice();
-      values[changed] = edits[key][changed];
-      return { ...one, [key]: values };
-    });
-    apply({ ...plan, parts });
-  };
-  const available = !!part && (audible({ ...part, bars: part.bars.slice(place?.bar ?? 0) }) || plan.parts.slice(index + 1).some(audible));
+  const mix = (at, edits, stroke, all) => apply(mixPlan(plan, at, edits, all), !!(edits.base || edits.style || edits.bpm));
+  const available = !!part && (band.repeat ? audible(part) :
+    audible({ ...part, bars: part.bars.slice(place?.bar ?? 0) }) || plan.parts.slice(index + 1).some(audible));
   const toggle = () => {
     if (backing.on) band.stop();
     setError(false);
@@ -97,7 +80,10 @@ export function Performance({ song, notation, live, box, ear, roll, returned, ba
     <button type="button" class="btn small sa-backing" aria-pressed=${String(backing.on)} aria-label="Acompañamiento"
       title=${backing.on ? "Parar y ocultar el acompañamiento" : "Mostrar el acompañamiento"} onClick=${toggle}>
       <${Icon} name=${backing.on ? "check" : "plus"} />Acompañamiento</button>
-    ${sounding ? html`<small>${sounding.bpm} BPM</small>` : backing.on && !error && html`<small role="status">Abriendo…</small>`}
+    ${sounding ? html`<button type="button" class="btn small sa-hold" aria-pressed=${String(band.repeat)} aria-label="Repetir parte"
+        title=${band.repeat ? "Continuar al terminar esta parte" : "Repetir esta parte hasta que lo desactives"} onClick=${band.hold}>
+        <${Icon} name="repeat" /><span>${band.repeat ? "En bucle" : "Repetir"}</span></button>
+      <small>${band.cursor?.bpm ?? sounding.bpm} BPM</small>` : backing.on && !error && html`<small role="status">Abriendo…</small>`}
   </div>`;
   return html`<div class="sa-desk sa-performance" ref=${desk} data-wide=${wide ? "" : null}>
     ${sounding && html`<${Transport} plan=${sounding} index=${index} band=${band} notation=${notation}
@@ -105,7 +91,7 @@ export function Performance({ song, notation, live, box, ear, roll, returned, ba
       mix=${mix} reset=${() => apply(saved)} disableBacking=${toggle} />`}
     ${backing.on && error && html`<div class="sg-warn sg-row" role="alert">No se pudo abrir el ensayo.
       <button type="button" class="btn small" onClick=${() => retry(attempt + 1)}>Reintentar</button></div>`}
-    <${PracticeSheet} song=${song} notation=${notation} workspace=${{ live, ear, box, tools, rolling: roll.on }}
+    <${PracticeSheet} song=${song} notation=${notation} workspace=${{ live, ear, box, tools, room, rolling: roll.on }}
       desk=${desk} wide=${wide} setWide=${setWide} band=${band} link=${links?.[section]}
       bar=${band.cursor?.bar ?? place?.bar ?? 0} seek=${plan && seek} available=${!plan || available} />
   </div>`;

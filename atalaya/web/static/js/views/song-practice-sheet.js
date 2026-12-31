@@ -7,11 +7,11 @@ import { Icon } from "../icons.js";
 import { StandPaper, StandSize, useSize } from "./song-stand.js";
 
 // Keep the band and the editor mounted while the paper takes the whole screen.
-function useWide(desk, wide, setWide) {
+function useWide(desk, wide, setWide, room) {
   useLayoutEffect(() => {
     if (!wide) return;
     const hidden = [];
-    for (let node = desk.current; node && node !== document.body; node = node.parentElement) {
+    for (let node = desk.current; node?.parentElement && node !== document.body; node = node.parentElement) {
       for (const other of node.parentElement.children) {
         if (other !== node && !other.inert) {
           other.inert = true;
@@ -25,7 +25,7 @@ function useWide(desk, wide, setWide) {
       removeEventListener("keydown", escape);
       for (const other of hidden) other.inert = false;
     };
-  }, [wide]);
+  }, [wide, room]);
 }
 
 function reveal(pane, target, smooth) {
@@ -53,7 +53,7 @@ export function PracticeSheet({ song, notation, workspace, desk, wide, setWide, 
   const latest = useRef(null);
   latest.current = byEar ? ear.stand : seek;
   useAwake(!live && (band.playing || wide));
-  useWide(desk, wide, setWide);
+  useWide(desk, wide, setWide, workspace.room);
   const onSection = useMemo(() => (...args) => latest.current(...args), []);
   const interactive = byEar || !!seek;
   const paper = useMemo(() => read

@@ -5,7 +5,7 @@ import { setPianoLevel } from "../chord-sound.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import {
-  MAX_BARS, MAX_PARTS, PART_BARS, barCount, changeMeter, copyPart, duration, fromSheet, newPart, patternFor, practiceFor, resizeBars, sheetCues, splitPart,
+  MAX_BARS, MAX_PARTS, PART_BARS, barCount, changeMeter, copyPart, duration, fromSheet, mixPlan, newPart, patternFor, practiceFor, resizeBars, sheetCues, splitPart,
 } from "../songs-arrangement.js";
 import { audible, exportBand } from "../songs-band.js";
 import { findBar, followEdits, linkSheet } from "../songs-cues.js";
@@ -82,6 +82,7 @@ function Setup({ plan, part, band, tempo, notation, changeMeterTo, mark, canSpli
   const [expanded, expand] = useState(false);
   const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
+  const locked = measuring || playing && !!loop?.step;
   const number = (cursor?.number ?? 0) + 1;
   return html`${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de ${loop?.partial ? "los compases seleccionados" : "esta parte"}.</p>`}
   ${available && html`<${MutedMonitor} volume=${band.volume} change=${(volume) => band.config({ volume })} />`}
@@ -98,13 +99,13 @@ function Setup({ plan, part, band, tempo, notation, changeMeterTo, mark, canSpli
           ${["4/4", "3/4", "6/8"].map((meter) => html`<option value=${meter}>${meter}</option>`)}
         </select>
         <div class="sa-tempo-value"><output>${plan.bpm} <small>BPM</small></output>
-          <input type="range" min=${MIN_BPM} max=${MAX_BPM} aria-label="Tempo en BPM" disabled=${playing || measuring} value=${plan.bpm}
+          <input type="range" min=${MIN_BPM} max=${MAX_BPM} aria-label="Tempo en BPM" disabled=${locked} value=${plan.bpm}
             style=${{ "--fill": (plan.bpm - MIN_BPM) / (MAX_BPM - MIN_BPM) }} onInput=${(e) => tempo.tempo(+e.target.value)} />
         </div>
         <div class="sa-tempo-actions">
           <button type="button" class="btn small" aria-label="Mitad de tempo" disabled=${playing || measuring || plan.bpm < MIN_BPM * 2} onClick=${() => tempo.tempo(plan.bpm / 2)}>½</button>
           <button type="button" class="btn small" aria-label="Doble de tempo" disabled=${playing || measuring || plan.bpm > MAX_BPM / 2} onClick=${() => tempo.tempo(plan.bpm * 2)}>×2</button>
-          <button type="button" class="btn small" disabled=${playing || measuring} onClick=${tap}><${Icon} name="pulse" />Marcar</button>
+          <button type="button" class="btn small" disabled=${locked} onClick=${tap}><${Icon} name="pulse" />Marcar</button>
           <button type="button" class="btn small" disabled=${playing} onClick=${detect}><${Icon} name="mic" />${measuring ? "Cancelar" : "Detectar"}</button>
         </div>
       </div>
@@ -177,7 +178,10 @@ function Desk({ id, song, notation, editor, rhythm, band, practice, workspace })
   const [capture, setCapture] = useState(null);
   const tempo = useTempoInput(null, (bpm) => {
     const current = editor.read();
-    if (bpm !== current.bpm) change({ ...current, bpm }, selected, "tempo");
+    if (bpm !== current.bpm) {
+      change({ ...current, bpm }, selected, "tempo");
+      band.refresh();
+    }
   }, (mic) => setCapture({ id: selected, meter: plan.meter, row: mic.groove(plan.meter) }));
   const canSplit = plan.parts.length < MAX_PARTS;
   const room = MAX_BARS - count;
@@ -188,7 +192,7 @@ function Desk({ id, song, notation, editor, rhythm, band, practice, workspace })
     if (structural) { band.stop(); setPlace(null); }
     const latest = editor.read();
     change({ ...latest, parts: latest.parts.map((one) => one.id === selected ? { ...one, ...edits } : one) }, selected, stroke && `${selected}/${stroke}`);
-    if (!structural) band.mix();
+    if (!structural) band.mix(!edits.on && !edits.levels);
   };
   const insert = (made) => setParts([...plan.parts.slice(0, index + 1), made, ...plan.parts.slice(index + 1)], made.id);
   const add = () => {
@@ -273,11 +277,13 @@ function Desk({ id, song, notation, editor, rhythm, band, practice, workspace })
     if (band.playing) band.play(null, from, true);
   };
   const link = links?.[index];
-  const mix = (at, edits, stroke) => {
-    const current = editor.read(), parts = current.parts.slice();
-    parts[at] = { ...parts[at], ...edits };
-    change({ ...current, parts }, selected, stroke && `${parts[at].id}/${stroke}`);
-    band.mix();
+  const mix = (at, edits, stroke, all) => {
+    if (edits.bpm) return tempo.tempo(edits.bpm);
+    const current = editor.read();
+    const next = mixPlan(current, at, edits, all);
+    if (next === current) return;
+    change(next, selected, stroke && `${all ? "all" : current.parts[at].id}/${stroke}`);
+    band.mix(!!(edits.base || edits.style));
   };
   return html`<div class="sa-desk" ref=${desk} data-sheet=${workspace ? "" : null} data-wide=${wide ? "" : null}>
     <${Transport} plan=${plan} index=${index} band=${band} measuring=${tempo.measuring} notation=${notation}
@@ -317,12 +323,12 @@ function Desk({ id, song, notation, editor, rhythm, band, practice, workspace })
     ${workspace?.tray}
     ${workspace?.panel}
     </div>
-    ${browsing && html`<${StyleBrowser} plan=${plan} part=${part} band=${band} close=${() => browse(false)}
+    ${browsing && html`<${StyleBrowser} plan=${plan} part=${part} notation=${notation} band=${band} close=${() => browse(false)}
       accept=${(next) => { browse(false); change(next, selected); }}
       generate=${(style) => { browse(false); generate(style); }} />`}
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
       initialStyle=${typeof generating === "string" ? generating : null}
-      volume=${band.volume} changeVolume=${(volume) => band.config({ volume })} sink=${band.output.sink} warning=${band.output.warning} close=${() => generate(false)}
+      band=${band} notation=${notation} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
   </div>`;
 }

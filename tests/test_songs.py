@@ -1225,6 +1225,7 @@ async def test_bad_rehearsals_never_partially_replace_a_save(api):
         {"swing": 68},
         {"swing": False},
         {"fills": 1},
+        {"vary": "yes"},
         {"style": "invalid id"},
         {"style": None},
         {"bars": [["F"] * 5]},
@@ -1245,7 +1246,7 @@ async def test_bad_rehearsals_never_partially_replace_a_save(api):
 
 
 async def test_optional_playing_techniques_survive_saving_and_reopening(api):
-    part = {**rehearsal_part(), "bass": "connect", "swing": 62, "fills": True, "style": "swing"}
+    part = {**rehearsal_part(), "bass": "connect", "swing": 62, "fills": True, "style": "swing", "vary": True}
     ident = api.store.add(SHEET)["id"]
     path = f"/api/songs/{ident}/arrangement"
     plan = {"bpm": 110, "meter": "4/4", "parts": [part]}

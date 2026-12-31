@@ -2,7 +2,7 @@
 // One row per voice, one character per eighth, just like the small drum machine in the stand.
 import { readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
 import { PATTERNS, division } from "./songs-rhythm.js";
-import { BASSES, styleRows, stylesFor } from "./songs-styles.js";
+import { BASSES, applyBase, arrangePart, styleRows, stylesFor } from "./songs-styles.js";
 import { MIN_BPM, MAX_BPM } from "./songs-pulse.js";
 
 export const MAX_PARTS = 48, MAX_BARS = 512, PART_BARS = 64;
@@ -18,6 +18,36 @@ export const barCount = (plan) => plan.parts.reduce((sum, part) => sum + part.ba
 export const patternFor = (meter) => PATTERNS.find((one) => one.meter === meter);
 export const pulses = (meter) => patternFor(meter).rows[0].length / division({ meter });
 export const duration = (plan) => barCount(plan) * pulses(plan.meter) * 60 / plan.bpm;
+
+// Mixer edits have identical scope at the desk and on stage. Only the desk
+// stores the result. A fader should never copy the other channels of a verse.
+export function mixPlan(plan, at, edits, all = false) {
+  if ("bpm" in edits) {
+    const { bpm } = edits;
+    return Number.isInteger(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM && bpm !== plan.bpm ? { ...plan, bpm } : plan;
+  }
+  if (edits.base) {
+    if (edits.base.meter !== plan.meter) return plan;
+    return { ...plan, parts: plan.parts.map((one, i) => all || i === at
+      ? applyBase(one, edits.base, { keepTracks: true }) : one) };
+  }
+  if (edits.style) {
+    const style = stylesFor(plan.meter).find((one) => one.id === edits.style);
+    if (!style) return plan;
+    return { ...plan, parts: plan.parts.map((one, i) => all || i === at
+      ? arrangePart(one, style, { group: "keep", adapt: all }) : one) };
+  }
+  const key = edits.on ? "on" : "levels";
+  const changed = edits[key].findIndex((value, i) => value !== plan.parts[at][key][i]);
+  if (changed < 0) return plan;
+  const parts = plan.parts.map((one, i) => {
+    if (!all && i !== at || one[key][changed] === edits[key][changed]) return one;
+    const values = one[key].slice();
+    values[changed] = edits[key][changed];
+    return { ...one, [key]: values };
+  });
+  return { ...plan, parts };
+}
 
 // Local practice settings never enter the saved arrangement or the WAV.
 // Both endpoints are inclusive indices into the original part.
@@ -49,6 +79,7 @@ export function validPlan(plan) {
         ("style" in part && (typeof part.style !== "string" || !/^[a-z0-9-]{1,32}$/.test(part.style))) ||
         ("bass" in part && !BASSES.some(({ value }) => value === part.bass)) ||
         ("fills" in part && typeof part.fills !== "boolean") ||
+        ("vary" in part && typeof part.vary !== "boolean") ||
         ("swing" in part && (!Number.isInteger(part.swing) || part.swing < 50 || part.swing > (plan.meter === "6/8" ? 50 : 67))) ||
         !Array.isArray(part.bars) || !part.bars.length || part.bars.length > PART_BARS) return false;
     ids.add(part.id);
@@ -65,7 +96,7 @@ export function validPlan(plan) {
 
 // A PUT may have succeeded even if its answer never arrived. Python serializes
 // the same fields in a different order from a new part built in the browser.
-const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on", "style", "bass", "swing", "fills"];
+const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on", "style", "bass", "swing", "fills", "vary"];
 export const samePlan = (a, b) => a === b || !!a && !!b && JSON.stringify(a, FIELDS) === JSON.stringify(b, FIELDS);
 
 export function newPart(pattern, kind = "verse", name = KINDS[kind]) {

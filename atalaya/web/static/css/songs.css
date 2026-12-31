@@ -160,10 +160,14 @@ a.sg-song:active { transform: scale(0.985); }
 .sg-qr { width: min(100%, 290px); padding: 14px; border-radius: 26px; background: #fff; box-shadow: var(--shadow-pop); image-rendering: pixelated; }
 
 /* ---- singing together (js/views/songs-live.js) ---- */
-@media (min-width: 761px) { .sl-main.singing .sl-other { display: none; } }
 .sl-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #d23b45; animation: pulse 2s ease-in-out infinite; }
 .sl-icon { background: linear-gradient(140deg, #b0242c, #e0685a); }
-.sg-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* The leader's narrow view only needs one column. Nested auto-sized grids
+   made WebKit spend seconds laying it out again just before Stage took over. */
+.sg-live, .sl-main, .sl-stage, .sl-side, .sl-now.se-paper {
+  display: flex; flex-direction: column; min-width: 0; gap: 12px;
+}
+.sg-live, .sl-main { gap: 14px; }
 .sl-top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
 .sl-top > div:not([class]) { display: grid; flex: 1; min-width: 130px; }
 .sl-top b { font: 640 17px/1.25 var(--display); }
@@ -173,12 +177,9 @@ a.sg-song:active { transform: scale(0.985); }
 .sl-acts .btn.on { background: var(--accent); color: var(--on-accent); }
 .sl-acts .btn.on .icon { color: inherit; }
 .sl-top .sg-warn { flex: 1 0 100%; }
-.sl-main { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
-.sl-main.singing { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
-.sl-stage, .sl-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.sl-side > .btn { justify-self: center; }
+.sl-main.singing > .sl-side, .sl-main:not(.singing) > .sl-stage { display: none; }
+.sl-side > .btn { align-self: center; }
 .sl-now { scroll-margin-top: 14px; }
-@media (min-width: 761px) { .sl-now { scroll-margin-top: 88px; } }
 .sl-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sl-title span { display: grid; min-width: 0; }
 .sl-title small { color: #d23b45; font-size: 12.5px; font-weight: 640; }
@@ -357,9 +358,6 @@ a.sg-song:active { transform: scale(0.985); }
   .sg-head .seg a { position: relative; flex: 1 1 auto; justify-content: center; padding-inline: min(6px, 1.2vw); font-size: clamp(11px, 3.5vw, 14px); white-space: nowrap; }
   .sg-head .seg .sl-dot { position: absolute; top: 5px; right: 3px; width: 7px; height: 7px; }
   .sg-head .seg .icon { display: none; }
-  /* Leading, the song or the list: one at a time, with the controls over the bar at the foot. */
-  .sl-main.singing { grid-template-columns: minmax(0, 1fr); }
-  .sl-main.singing > .sl-side, .sl-main:not(.singing) > .sl-stage { display: none; }
   /* While it is sung the song has the whole screen: the bar below is the one of the song. */
   html:has(.sl-main.singing) .nav { display: none; }
   .sl-bar { bottom: calc(14px + env(safe-area-inset-bottom)); }
