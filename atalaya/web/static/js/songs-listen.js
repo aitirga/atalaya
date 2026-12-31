@@ -108,7 +108,8 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {
   const [lost, setLost] = useState(false);
   const [spot, setSpot] = useState({ section: null, line: null, chord: null });
   const [beat, setBeat] = useState(null); // of the keys
-  const score = useMemo(() => (song ? scoreOf(song) : null), [song?.id, song?.rev]);
+  const written = useMemo(() => song && JSON.stringify(song.sections), [song?.sections]); // as it is now, saved or not
+  const score = useMemo(() => (song ? scoreOf(song) : null), [song?.id, written]);
   const state = keyed ? "on" : mic.state;
   const source = keyed ? "midi" : mic.state === "off" ? null : "mic";
   const now = useRef({ told: null });
@@ -125,6 +126,7 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {
   };
   const stop = () => {
     now.current.mic.stop();
+    now.current.last = null;
     setKeyed(false);
     tell(null);
   };
@@ -146,18 +148,23 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {
 
   // One song after another with nothing to touch: each is followed from when it is opened.
   useEffect(() => {
-    mic.resetPulse();
-    setBeat(null);
-    setLost(false);
-    now.current.told = null;
-    show({ section: null, line: null, chord: null });
+    const before = now.current.last?.id === song?.id && state === "on" ? now.current.last?.place : null;
+    if (!before) {
+      mic.resetPulse();
+      setBeat(null);
+      setLost(false);
+      now.current.told = null;
+      show({ section: null, line: null, chord: null });
+    }
     if (state !== "on" || !score) {
       if (!score && mic.state !== "off") mic.stop();
       return undefined;
     }
     const place = new Place(song, { score, seconds: lasts(song) });
+    if (before) place.goOn(before); // the same song, changed while it is played
+    now.current.last = { id: song.id, place };
     follower.current = place;
-    let [doubt, looks, playing] = [0, 0, false];
+    let [doubt, looks, playing] = [0, before ? 9 : 0, !!before && now.current.told !== null];
     const hear = (look) => {
       if (now.current.paused) return place.at; // the keys are writing chords, not playing the song
       const at = place.hear(look);

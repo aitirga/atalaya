@@ -73,6 +73,19 @@ function shapeOf(name, { third, colour, turned }) {
   return { notes: centred(notes), bass: centred(bass) };
 }
 
+/** Of each chord of `now`, which one of `before` it is, or -1: the most of them that follow one another in both. */
+function pairs(before, now) {
+  const [n, m] = [before.length, now.length], most = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) most[i][j] = before[i].name === now[j].name ? most[i + 1][j + 1] + 1 : Math.max(most[i + 1][j], most[i][j + 1]);
+  const out = new Array(m).fill(-1);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (before[i].name === now[j].name) out[j++] = i++;
+    else if (most[i + 1][j] >= most[i][j + 1]) i++;
+    else j++;
+  }
+  return out;
+}
+
 export class Place {
   constructor(song, { knobs = {}, seconds = null, score = scoreOf(song) } = {}) {
     this.knobs = { ...KNOBS, ...knobs };
@@ -138,6 +151,38 @@ export class Place {
   standAt(units, elsewhere) {
     const chord = this.score.chords.findLastIndex((one) => one.from <= units + 1e-6);
     this.stand(Math.max(0, chord), elsewhere);
+  }
+
+  /** Go on from `before`, which followed this song before it was changed: where it is, in what tone, how each chord is
+   * played and how long it lasts. */
+  goOn(before) {
+    const same = pairs(before.score.chords, this.score.chords); // of each chord of now, which one it was, or -1
+    for (const key of ["unit", "slow", "loudest", "quiet", "stopped"]) this[key] = before[key];
+    this.tones.set(before.tones);
+    this.names.forEach((name, n) => {
+      const old = before.shapes[before.names.indexOf(name)];
+      if (old) this.shapes[n] = { ...old, notes: old.notes.slice(), bass: old.bass.slice() };
+    });
+    same.forEach((was, i) => {
+      const last = was < 0 ? null : before.lasts.get(before.twinAt[was]);
+      if (!last || this.lasts.has(this.twinAt[i])) return;
+      this.lasts.set(this.twinAt[i], { ...last });
+      this.twinAt.forEach((twin, j) => { if (twin === this.twinAt[i]) this.long[j] = Math.max(1, Math.exp(last.mean)); });
+    });
+    let kept = 0;
+    this.held.forEach((held, r) => {
+      const old = before.held[r];
+      same.forEach((was, i) => { for (let k = 0; k < STAGES; k++) kept += held[i * STAGES + k] = was < 0 ? 0 : old[was * STAGES + k]; });
+    });
+    this.free.forEach((free, t) => same.forEach((was, i) => { kept += free[i] = was < 0 ? 0 : before.free[t][was]; }));
+    // What it was on has gone, or is called something else: what is in its place.
+    const here = same.findLastIndex((was) => was >= 0 && was <= before.chord);
+    const chord = Math.max(0, same[here] === before.chord ? here : Math.min(this.count - 1, here + 1));
+    if (kept < 0.5) this.stand(chord, 0.2);
+    else {
+      this.part = this.partAt[chord];
+      this.settle(true);
+    }
   }
 
   put(chord, tones, mass, clear = false) {

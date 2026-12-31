@@ -118,3 +118,30 @@ test("a part without chords takes those of the same words, or of the same tune",
   assert.equal(sections[1].lent, 3);
   assert.deepEqual(sections[2].lines.flatMap((one) => one.chords.map((chord) => chord.name)), ["C", "Am", "F", "G"]);
 });
+
+test("a chord changed while it is played does not make it start again: it knows where it is, the tone and how it is played", () => {
+  const place = new Place(song), keys = new Keys();
+  playing(place, keys, ["D", "Bm", "G", "A", "Em", "C"]); // two semitones up
+  assert.equal(place.at.section, 1);
+  const lines = chorus.lines.map((one) => ({ ...one }));
+  lines[0] = line("leloa kantari gaude", [0, "Dm"], [6, "Bb"], [14, "C7"]);
+  const edited = new Place({ ...song, sections: [verse, { ...chorus, lines }, song.sections[2]] });
+  edited.goOn(place);
+  assert.equal(`${edited.at.section}.${edited.at.line}`, "1.0");
+  assert.equal(edited.at.tone, 2);
+  assert.equal(edited.unit, place.unit);
+  const learnt = place.names.filter((_, n) => place.shapes[n].seen);
+  assert.ok(learnt.length > 1);
+  for (const name of learnt) assert.equal(edited.shapes[edited.names.indexOf(name)].seen, place.shapes[place.names.indexOf(name)].seen, name);
+  assert.deepEqual(playing(edited, keys, ["D7", "Am", "B7"], 10), [1, 1, 1]);
+});
+
+test("the chord being played gets another name: what is in its place is what is played", () => {
+  const place = new Place(song), keys = new Keys();
+  playing(place, keys, ["C", "Am", "F", "G", "Dm", "Bb"]);
+  const lines = [line("leloa kantari gaude", [0, "Dm"], [6, "Bbmaj7"]), chorus.lines[1]];
+  const edited = new Place({ ...song, sections: [verse, { ...chorus, lines }, song.sections[2]] });
+  edited.goOn(place);
+  assert.equal(edited.at.name, "Bbmaj7");
+  assert.equal(edited.at.section, 1);
+});
