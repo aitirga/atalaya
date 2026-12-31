@@ -8,7 +8,7 @@ import {
 import { audible, exportBand, playBand } from "../songs-band.js";
 import { MIN_BPM, MAX_BPM } from "../songs-pulse.js";
 import { readPref, toast, writePref } from "../store.js";
-import { BarEditor, Generator, Mixer, Parts, chordText } from "./song-arranger.js";
+import { BarEditor, Generator, Mixer, Parts, chordText, countOf } from "./song-arranger.js";
 import { useEdition } from "./song-edition.js";
 import { Output, useSongOutput } from "./song-output.js";
 import { rhythmSettings, useTempoInput } from "./song-rhythm.js";
@@ -84,11 +84,11 @@ function Download({ plan, disabled }) {
     title="Exportar la mezcla completa sin entrada" onClick=${download}><${Icon} name="download" />${progress === null ? "WAV" : `Cancelar · ${progress} %`}</button>`;
 }
 
-function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, reset }) {
-  const { scope, playing, cursor, volume, countIn, output, config } = band;
+/** The bar that stays in view, and under it only what changes how the next take sounds. */
+function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars }) {
+  const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
-  const full = plan.parts.some(audible);
-  const available = scope === "song" ? full : scope === "part" ? audible(part) : plan.parts.slice(index).some(audible);
+  const available = scope === "song" ? plan.parts.some(audible) : scope === "part" ? audible(part) : plan.parts.slice(index).some(audible);
   const current = plan.parts[cursor?.section ?? (scope === "song" ? 0 : index)];
   const bar = cursor?.bar ?? 0;
   const number = cursor?.number + 1;
@@ -96,13 +96,16 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
   const beats = pulses(plan.meter);
   const status = first ? "Entrada" : chordText(current.bars[bar], notation) || "—";
   const next = current.bars[bar + 1] ?? (scope === "part" ? current.bars[0] : plan.parts[(cursor?.section ?? (scope === "song" ? 0 : index)) + 1]?.bars[0]);
-  const [sure, setSure] = useState(false);
-  return html`<section class="sa-transport card" aria-label="Reproducción de ensayo">
-    <div class="sa-now">
+  // Asked of the whole plan, so the bar keeps its height from one bar to the next.
+  const dense = plan.parts.some((one) => one.bars.some((chords) => chords.length > 2));
+  return html`<section class="sa-transport" aria-label="Reproducción de ensayo">
+    <div class="sa-now" data-dense=${String(dense)}>
       <div class="sa-chord">
-        <small>${current.name} · ${bar + 1}/${current.bars.length}</small>
-        <strong>${status}</strong>
-        <span>${first ? "Prepárate" : next ? `Después · ${chordText(next, notation) || "—"}` : "Último compás"}</span>
+        <small><b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
+        <div class="sa-chord-line">
+          <strong>${status}</strong>
+          <span>${first ? "Prepárate" : next ? html`Después · <b>${chordText(next, notation) || "—"}</b>` : "Último compás"}</span>
+        </div>
       </div>
       <div class="sa-beats" aria-label=${`${beats} pulsos por compás`}>
         ${Array.from({ length: beats }, (_, i) => html`<i data-active=${String(cursor?.beat === i)}></i>`)}
@@ -111,39 +114,55 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
         <${Icon} name=${playing ? "stop" : "play"} />${playing ? "Parar" : "Tocar"}
       </button>
     </div>
-    <div class="sa-transport-main">
-      <${Pills} label="Qué tocar" disabled=${playing} value=${scope} onChange=${band.setScope} options=${[
-        { value: "part", label: "En bucle", icon: "repeat" }, { value: "here", label: "Desde aquí" }, { value: "song", label: "Canción" },
-      ]} />
+  </section>
+  ${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de esta parte.</p>`}
+  ${band.error && html`<p class="sg-warn" role="alert">${band.error}</p>`}
+  <div class="sa-setup card">
+    <div class="sa-setup-row">
+      <div class="sa-transport-main">
+        <${Pills} label="Qué tocar" disabled=${playing} value=${scope} onChange=${band.setScope} options=${[
+          { value: "part", label: "En bucle", icon: "repeat" }, { value: "here", label: "Desde aquí" }, { value: "song", label: "Canción" },
+        ]} />
+      </div>
+      <div class="sa-tempo">
+        <select aria-label="Compás del arreglo" disabled=${playing || measuring} value=${plan.meter} onChange=${(e) => changeMeterTo(e.target.value)}>
+          ${["4/4", "3/4", "6/8"].map((meter) => html`<option value=${meter}>${meter}</option>`)}
+        </select>
+        <div class="sa-tempo-value"><output>${plan.bpm} <small>BPM</small></output>
+          <input type="range" min=${MIN_BPM} max=${MAX_BPM} aria-label="Tempo en BPM" disabled=${playing || measuring} value=${plan.bpm}
+            style=${{ "--fill": (plan.bpm - MIN_BPM) / (MAX_BPM - MIN_BPM) }} onInput=${(e) => tempo.tempo(+e.target.value)} />
+        </div>
+        <div class="sa-tempo-actions">
+          <button type="button" class="btn small" aria-label="Mitad de tempo" disabled=${playing || measuring || plan.bpm < MIN_BPM * 2} onClick=${() => tempo.tempo(plan.bpm / 2)}>½</button>
+          <button type="button" class="btn small" aria-label="Doble de tempo" disabled=${playing || measuring || plan.bpm > MAX_BPM / 2} onClick=${() => tempo.tempo(plan.bpm * 2)}>×2</button>
+          <button type="button" class="btn small" disabled=${playing || measuring} onClick=${tap}><${Icon} name="pulse" />Marcar</button>
+          <button type="button" class="btn small" disabled=${playing} onClick=${detect}><${Icon} name="mic" />${measuring ? "Cancelar" : "Detectar"}</button>
+        </div>
+      </div>
+    </div>
+    <div class="sa-live" data-playing=${String(playing)}>
+      ${!playing && html`<p class="sg-note" role="status">${help} ${plan.meter === "6/8" ? "En 6/8 marca dos pulsos grandes." : ""}</p>`}
+      ${cursor && !first && html`<div class="sa-mark sg-row">
+        <span>${`Compás ${number} de ensayo`}</span>
+        ${scope === "part" && number <= maxBars && number !== part.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(false)}>Fijar ${number} ${number === 1 ? "compás" : "compases"}</button>`}
+        ${canSplit && bar + 1 < current.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(true)}>Dividir tras el compás ${bar + 1}</button>`}
+      </div>`}
+    </div>
+  </div>`;
+}
+
+/** Set once and left alone: how it is heard here and what leaves this device. */
+function Listening({ plan, band, measuring, reset }) {
+  const { playing, volume, countIn, output, config } = band;
+  const [sure, setSure] = useState(false);
+  return html`<section class="sa-listen card">
+    <div class="sa-heading"><h3>Escucha y descarga</h3><${Download} plan=${plan} disabled=${measuring || !plan.parts.some(audible)} /></div>
+    <div class="sa-listen-row">
       <label class="sr-check"><input type="checkbox" checked=${countIn} disabled=${playing} onChange=${(e) => config({ countIn: e.target.checked })} /> Entrada de un compás</label>
-      <label class="sa-volume"><${Icon} name="volume" /><input type="range" min="0" max="100" aria-label="Volumen de escucha" value=${Math.round(volume * 100)} onInput=${(e) => config({ volume: +e.target.value / 100 })} /></label>
+      <label class="sa-volume"><${Icon} name="volume" /><span>Volumen de escucha</span><input type="range" min="0" max="100" aria-label="Volumen de escucha" value=${Math.round(volume * 100)}
+        style=${{ "--fill": volume }} onInput=${(e) => config({ volume: +e.target.value / 100 })} /></label>
     </div>
-    ${cursor && !first && html`<div class="sa-mark sg-row">
-      <span>${`Compás ${number} de ensayo`}</span>
-      ${scope === "part" && number <= maxBars && number !== part.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(false)}>Fijar ${number} ${number === 1 ? "compás" : "compases"}</button>`}
-      ${canSplit && bar + 1 < current.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(true)}>Dividir tras el compás ${bar + 1}</button>`}
-    </div>`}
-    <div class="sa-tempo">
-      <select aria-label="Compás del arreglo" disabled=${playing || measuring} value=${plan.meter} onChange=${(e) => changeMeterTo(e.target.value)}>
-        ${["4/4", "3/4", "6/8"].map((meter) => html`<option value=${meter}>${meter}</option>`)}
-      </select>
-      <div class="sa-tempo-value"><output>${plan.bpm} <small>BPM</small></output>
-        <input type="range" min=${MIN_BPM} max=${MAX_BPM} aria-label="Tempo en BPM" disabled=${playing || measuring} value=${plan.bpm} onInput=${(e) => tempo.tempo(+e.target.value)} />
-      </div>
-      <div class="sa-tempo-actions">
-        <button type="button" class="btn small" aria-label="Mitad de tempo" disabled=${playing || measuring || plan.bpm < MIN_BPM * 2} onClick=${() => tempo.tempo(plan.bpm / 2)}>½</button>
-        <button type="button" class="btn small" aria-label="Doble de tempo" disabled=${playing || measuring || plan.bpm > MAX_BPM / 2} onClick=${() => tempo.tempo(plan.bpm * 2)}>×2</button>
-        <button type="button" class="btn small" disabled=${playing || measuring} onClick=${tap}><${Icon} name="pulse" />Marcar</button>
-        <button type="button" class="btn small" disabled=${playing} onClick=${detect}><${Icon} name="mic" />${measuring ? "Cancelar" : "Detectar"}</button>
-      </div>
-    </div>
-    ${!playing && html`<p class="sg-note" role="status">${help} ${plan.meter === "6/8" ? "En 6/8 marca dos pulsos grandes." : ""}</p>`}
-    ${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de esta parte.</p>`}
-    ${band.error && html`<p class="sg-warn" role="alert">${band.error}</p>`}
-    <div class="sa-summary">
-      <${Output} output=${output} disabled=${playing} />
-      <div class="sg-row"><span>${barCount(plan)} compases · ${timeOf(duration(plan))}</span><${Download} plan=${plan} disabled=${!full || measuring} /></div>
-    </div>
+    <${Output} output=${output} disabled=${playing} />
     <details class="sa-options"><summary>Opciones del arreglo</summary>
       <p class="sg-note">El WAV incluye todas las partes y sus volúmenes, sin la entrada. El volumen de escucha solo se usa al tocar. El arreglo es independiente de la hoja.</p>
       <button type="button" class="btn small" data-sure=${sure || null} disabled=${playing || measuring}
@@ -214,17 +233,18 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
   };
   return html`<div class="sa-desk">
     <${Transport} plan=${plan} part=${part} index=${index} band=${band} tempo=${tempo} notation=${notation}
-      changeMeterTo=${(meter) => change(changeMeter(plan, meter))} mark=${mark} canSplit=${canSplit} maxBars=${maxBars} reset=${reset} />
-    ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
+      changeMeterTo=${(meter) => change(changeMeter(plan, meter))} mark=${mark} canSplit=${canSplit} maxBars=${maxBars} />
     ${editor.info?.unread > 0 && html`<p class="sg-warn">${editor.info.unread} acordes sin reconocer. Revisa los compases vacíos.</p>`}
     ${editor.info?.overflow && html`<p class="sg-warn">La hoja supera la capacidad del arreglo. Se han importado solo las primeras partes.</p>`}
-    <${Parts} plan=${plan} selected=${selected} cursor=${band.cursor} select=${select} add=${add} canAdd=${canSplit && room > 0} />
+    <${Parts} plan=${plan} total=${`${countOf(count)} · ${timeOf(duration(plan))}`} selected=${selected} cursor=${band.cursor} select=${select} add=${add} canAdd=${canSplit && room > 0} />
     <div class="sa-editors">
+      <${Mixer} part=${part} meter=${plan.meter} patch=${patch} measuring=${tempo.measuring} generate=${() => { band.stop(); generate(true); }} />
       <${BarEditor} key=${part.id} part=${part} index=${index} length=${plan.parts.length} maxBars=${maxBars} notation=${notation}
         playingBar=${band.cursor?.section === index && !band.cursor.count ? band.cursor.bar : -1} patch=${patch} move=${move} remove=${remove}
         canDuplicate=${canDuplicate} duplicate=${() => insert(copyPart(part))} groove=${groove} applyGroove=${applyGroove} />
-      <${Mixer} part=${part} meter=${plan.meter} patch=${patch} measuring=${tempo.measuring} generate=${() => { band.stop(); generate(true); }} />
     </div>
+    ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
+    <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${reset} />
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
       volume=${band.volume} sink=${band.output.sink} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
