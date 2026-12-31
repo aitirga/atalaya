@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.212
+
+- Cancionero: el directo sigue el piano por partes (teclas por MIDI o micrófono) y aprende mientras se toca, acordes en las estrofas que no los traen y ritmos vascos, de Navidad y populares
+
 ## 0.10.211
 
 - Atalaya escribe con tu plan de Claude o ChatGPT los repasos que pidas al tutor de ajedrez de Aijune. La llave se pega en Ajustes, en Tus planes de IA, donde también se elige el modelo. Nunca usa la clave de OpenAI.
