@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.213
+
+- Cancionero: la hoja se edita en su sitio (mantén pulsado para Acorde, Letra o Bis), los estribillos iguales cambian a la vez, los acordes entran tocándolos en el piano, y en Ensayo el piano lleva la hoja y la banda
+
 ## 0.10.212
 
 - Cancionero: el directo sigue el piano por partes (teclas por MIDI o micrófono) y aprende mientras se toca, acordes en las estrofas que no los traen y ritmos vascos, de Navidad y populares
