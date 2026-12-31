@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.210
+
+- Cancionero permite comparar 26 estilos sin perder el pulso, guardar bases personales y cambiar el tempo en el mezclador. En directo se puede repetir una parte y girar la pantalla sin interrumpir el acompañamiento. El arrastre de acordes responde antes en hojas largas.
+
 ## 0.10.209
 
 - En el Cancionero, el acompañamiento en directo empieza apagado y recuerda tu elección por canción. Ensayo incorpora 16 estilos con escucha previa, variaciones, bajo de enlace, swing y remates. En directo puedes cambiar de ritmo y ajustar la mezcla sin modificar el ensayo guardado.
