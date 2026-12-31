@@ -4,10 +4,11 @@ import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { pulses } from "../songs-arrangement.js";
 import { playBand } from "../songs-band.js";
+import { rhythmName } from "../songs-groove.js";
 import { validVolume } from "../songs-volume.js";
 import { readPref, toast, writePref } from "../store.js";
-import { FloatingMixer } from "./song-arranger.js";
-import { Monitor, useSongOutput } from "./song-output.js";
+import { Pop } from "./song-drawer.js";
+import { Monitor, MutedMonitor, useSongOutput } from "./song-output.js";
 import { rhythmSettings } from "./song-rhythm.js";
 
 // A draft, a saved sheet or an audition isn't a decision to bring a band on
@@ -46,6 +47,7 @@ export function useBand(editor, rhythm, practice, enabled = true) {
   const [countIn, setCountIn] = useState(rhythm.countIn);
   const [error, setError] = useState("");
   const player = useRef(null);
+  const leader = useRef(null); // who says how fast the next bar goes, when it is not the arrangement (songs-lead.js)
   const stop = () => {
     player.current?.close();
     player.current = null;
@@ -90,6 +92,7 @@ export function useBand(editor, rhythm, practice, enabled = true) {
       output.claim();
       player.current = playBand({
         read: editor.read, startId, startBar: at?.bar, loop: !at && scope === "part", practice, repeat, countIn: countIn && !jump, volume, sink: output.sink,
+        lead: (bar, usual) => leader.current?.(bar, usual),
         position: (at, source) => {
           setCursor({ ...at, pattern: source.parts[at.section] });
           if (!started) { started = true; editor.played(); }
@@ -100,54 +103,75 @@ export function useBand(editor, rhythm, practice, enabled = true) {
       setPlaying(true);
     } catch { failed(); }
   };
-  return { scope, setScope, playing, cursor, volume, countIn, error, output, config, play, stop, mix, refresh, repeat, hold };
+  const jump = (section, bar) => !!player.current?.jump(section, bar);
+  return { leader, jump, scope, setScope, playing, cursor, volume, countIn, error, output, config, play, stop, mix, refresh, repeat, hold };
 }
 
-/** Always visible above both the stand and the arrangement. */
-export function Transport({ plan, index, band, measuring, notation, loop, start, available, mix, reset, disableBacking, ready = true }) {
-  const [mixing, setMixing] = useState(false);
-  const trigger = useRef(null);
-  const { scope, playing, cursor } = band;
-  const practicing = loop && (loop.partial || loop.step > 0);
-  const section = cursor?.section ?? (scope === "song" ? 0 : index);
+/** What sounds and what comes next, small enough for the bar. */
+function Sounding({ plan, section, bar, cursor, following, notation, repeat, loop }) {
   const current = plan.parts[section];
-  const bar = cursor?.bar ?? loop?.first ?? start?.bar ?? 0;
-  const bpm = cursor?.bpm ?? loop?.initial;
-  const first = cursor?.count;
-  const beats = pulses(plan.meter);
   const chords = cursor?.chords ?? current.bars[bar];
   const chord = cursor?.chord ?? 0;
-  const followingPart = band.repeat ? current : plan.parts[section + 1];
-  const nextBar = cursor?.queued ?? (bar === loop?.last ? current.bars[loop.first] : current.bars[bar + 1] ?? followingPart?.bars[0]);
+  const first = cursor?.count;
   const label = (name) => name ? showChord(name, notation) : "—";
-  const status = first ? "Entrada" : label(chords[chord]);
-  const following = chords[chord + 1] ?? nextBar?.[0];
-  const next = first ? label(chords[0]) : (following || nextBar ? label(following) : null);
-  return html`<section class="sa-transport" aria-label=${reset ? "Reproducción en directo" : "Reproducción de ensayo"}>
-    <div class="sa-now">
-      <div class="sa-chord">
-        <small>${band.repeat && html`<${Icon} name="repeat" />`}<b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
-        <div class="sa-chord-line">
-          <strong data-long=${String(status.length > 8)}>${status}</strong>
-          <span>${next ? html`Después · <b>${next}</b>` : "Final"}</span>
-        </div>
-      </div>
-      <div class="sa-beats" aria-label=${`${beats} pulsos por compás`}>
+  const status = first ? cursor.upbeat ? "¡Entra!" : "Entrada" : label(chords[chord]);
+  const after = chords[chord + 1] ?? following?.[0];
+  const next = first ? label(chords[0]) : (after || following ? label(after) : null);
+  const bpm = cursor?.bpm ?? loop?.initial;
+  return html`<div class="sa-chord">
+    ${loop ? html`<small class="sa-loop-cue"><i>${loop.first === loop.last ? `Compás ${loop.first + 1}` : `Compases ${loop.first + 1}–${loop.last + 1}`}${cursor && !first ? ` · Vuelta ${cursor.lap}` : ""}</i><b>${bpm}${bpm < plan.bpm ? ` → ${plan.bpm}` : ""} BPM</b></small>`
+      : html`<small>${repeat && html`<${Icon} name="repeat" />`}<b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>`}
+    <div class="sa-chord-line">
+      <strong data-long=${String(status.length > 5)}>${status}</strong>
+      <span title=${next ? "Después" : null}>${next ? html`→ <b>${next}</b>` : "Final"}</span>
+    </div>
+  </div>`;
+}
+
+/** The only bar above the words, in Ensayo and En directo. `plan` is null when there is nothing to play. What is not
+ * needed while playing is behind «⋯» (`menu`), and each thing that opens says which one it is. */
+export function Transport({ label, plan, index, band, measuring, notation, loop, start, heard, available, warning, ready = true,
+  lead, rhythm, menu, before, children }) {
+  const [open, setOpen] = useState(null); // "volume" | "menu"
+  const loudness = useRef(null), more = useRef(null);
+  const { scope, playing, cursor } = band;
+  const practicing = loop && (loop.partial || loop.step > 0) ? loop : null;
+  const there = practicing ? null : heard; // the piano says where, also for the band to come in
+  const section = cursor?.section ?? there?.section ?? (scope === "song" ? 0 : index);
+  const current = plan?.parts[section];
+  const bar = cursor?.bar ?? there?.bar ?? loop?.first ?? start?.bar ?? 0;
+  const followingPart = band.repeat ? current : plan?.parts[section + 1];
+  const following = cursor?.queued ?? (bar === loop?.last ? current?.bars[loop.first] : current?.bars[bar + 1] ?? followingPart?.bars[0]);
+  const beats = plan ? pulses(plan.meter) : 0;
+  const percent = Math.round(band.volume * 100);
+  const toggle = (what) => setOpen(open === what ? null : what);
+  const close = () => setOpen(null);
+  return html`<section class="sa-transport" aria-label=${label}>
+    <div class="sa-now" data-playing=${playing ? "" : null}>
+      ${lead}
+      ${plan && html`<${Sounding} plan=${plan} section=${section} bar=${bar} cursor=${cursor} following=${following} notation=${notation}
+        repeat=${band.repeat} loop=${practicing} />
+      <button type="button" class="sa-play" aria-pressed=${String(playing)} disabled=${!playing && (!ready || measuring || !available)} onClick=${() => { if (there && !playing) band.setScope("here"); band.play(there ? null : loop, there ?? start, !!there && !playing); }}>
+        <${Icon} name=${playing ? "stop" : "play"} /><span>${playing ? "Parar" : "Tocar"}</span>
+      </button>`}
+      ${before}
+      ${plan && rhythm && html`<button type="button" class="btn small sa-rhythm" ref=${rhythm.trigger} aria-expanded=${String(rhythm.open)}
+        aria-label=${`Ritmo · ${rhythmName(plan)} · ${plan.bpm} BPM`} title="Ritmo" onClick=${rhythm.toggle}>
+        <${Icon} name="pulse" /><span><b>${rhythmName(plan)}</b><small>${Math.round(cursor?.bpm ?? plan.bpm)} BPM</small></span></button>`}
+      ${children}
+      ${plan && html`<button type="button" class="btn small sa-loudness" ref=${loudness} aria-expanded=${String(open === "volume")} aria-label="Volumen"
+        title=${`Volumen · ${percent} %`} onClick=${() => toggle("volume")}><${Icon} name=${percent ? "volume" : "mute"} /><span>${percent} %</span></button>`}
+      ${menu && html`<button type="button" class="btn small sa-dots" ref=${more} aria-expanded=${String(open === "menu")} aria-label="Más opciones"
+        title="Más opciones" onClick=${() => toggle("menu")}><${Icon} name="more" /></button>`}
+      ${beats > 0 && html`<div class="sa-beats" aria-label=${`${beats} pulsos por compás`}>
         ${Array.from({ length: beats }, (_, i) => html`<i data-active=${String(cursor?.beat === i)}></i>`)}
-      </div>
-      <${Monitor} volume=${band.volume} change=${(volume) => band.config({ volume })} />
-      <button type="button" class="sa-mix-open" ref=${trigger} aria-expanded=${String(mixing)} aria-label="Mezclador"
-        title="Mezclador" disabled=${!ready} onClick=${() => setMixing(!mixing)}><${Icon} name="settings" /><span>Mezcla</span></button>
-      <button type="button" class="sg-primary sa-play" aria-pressed=${String(playing)} disabled=${!playing && (!ready || measuring || !available)} onClick=${() => band.play(loop, start)}>
-        <${Icon} name=${playing ? "stop" : "play"} />${playing ? "Parar" : "Tocar"}
-      </button>
-      ${practicing && html`<div class="sa-loop-cue">
-        <span>${loop.first === loop.last ? `Compás ${loop.first + 1}` : `Compases ${loop.first + 1}–${loop.last + 1}`}${cursor && !first ? ` · Vuelta ${cursor.lap}` : ""}</span>
-        <b>${bpm}${bpm < plan.bpm ? ` → ${plan.bpm}` : ""} BPM</b>
       </div>`}
     </div>
+    ${open === "volume" && plan && html`<${Pop} label="Volumen de lo que suena aquí" trigger=${loudness} close=${close}>
+      <${Monitor} volume=${band.volume} change=${(volume) => band.config({ volume })} /><//>`}
+    ${open === "menu" && menu && html`<${Pop} label="Más opciones de la hoja" trigger=${more} close=${close}>${menu(close)}<//>`}
   </section>
-  ${mixing && html`<${FloatingMixer} plan=${plan} section=${section} locked=${measuring || playing && !!loop?.step}
-    trigger=${trigger} dismiss=${() => setMixing(false)}
-    band=${band} reset=${reset} disableBacking=${disableBacking} mix=${mix} />`}`;
+  ${plan && !available && !measuring && html`<p class="sg-warn">${warning}</p>`}
+  ${plan && available && html`<${MutedMonitor} volume=${band.volume} change=${(volume) => band.config({ volume })} />`}
+  ${(band.output.warning || band.error) && html`<p class="sg-warn" role="alert">${band.output.warning || band.error}</p>`}`;
 }

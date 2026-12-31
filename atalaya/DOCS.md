@@ -1491,8 +1491,12 @@ print or to follow on a phone.
   device for each song. Where the browser permits, choose the piano's Bluetooth audio output
   after pairing it in system settings. This choice also applies to «Ensayo».
 - **Rehearsal**. Open a song to rehearse and edit on one sheet. Tap a line to start there, or
-  jump there during playback. Hold a word to edit its line. Tap a chord to edit it or drag it to
-  another syllable. «Editar» opens the song structure. «Seguir» scrolls the sheet. «Ampliar atril»
+  jump there during playback. Hold the words to put a chord there or, with «Letra», to rewrite the
+  line where it is; three taps go straight to its words. Tap a chord to edit it or drag it to
+  another syllable. «Editar» turns the sheet itself into the editor: a tap on any line writes in it,
+  Enter splits it, an empty line separates two verses, and each part has its tools in its heading.
+  With a MIDI piano, a chord played there goes over the letter with the caret. What is written in a
+  chorus goes to the others with the same words, unless «Solo aquí» is chosen. «Seguir» scrolls the sheet. «Ampliar atril»
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
   Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless
   you choose «Usar acordes de la hoja» for that part. Changing the bar count stops playback.

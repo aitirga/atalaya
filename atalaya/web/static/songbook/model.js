@@ -854,6 +854,24 @@ export function stretchBis(song, s, l, count) {
   }) };
 }
 
+/** The «(bis)» of line `l` sung `times` times in all. */
+export function timesBis(song, s, l, times) {
+  return { ...song, sections: song.sections.map((section, i) => {
+    const bis = i === s && times > 1 && times < 10 ? bisOf(section.lines, l) : null;
+    if (!bis || bis.times === times) return section;
+    return { ...section, lines: section.lines.map((line, j) => {
+      if (j !== l) return line;
+      const { rep, ...plain } = sungAgain(line)[0];
+      const more = rep?.length === bis.count * (bis.times - 1) && Array.from({ length: bis.count * (times - 1) }, (_, k) => rep[k] || rep[k % bis.count]);
+      return { ...plain, text: `${plain.text} ${times === 2 ? "(bis)" : `(x${times})`}`, ...(more && { rep: more }) };
+    }) };
+  }) };
+}
+
+/** A change in what line `l` sings again (`change(song, s, l)`), done too in the parts with the same words. */
+export const bisEverywhere = (song, s, l, change) =>
+  sameParts(song, s).reduce((made, twin) => (twin.to[l] === null ? made : change(made, twin.s, twin.to[l])), change(song, s, l));
+
 function stretched(lines, l, bis, count) {
   const old = lines[l].rep || [];
   const rep = Array.from({ length: count * (bis.times - 1) }, (_, i) => {
@@ -984,3 +1002,88 @@ function lend(sections) {
 
 /** The first words of a song, for its card. */
 export const firstWords = (song) => song.sections.flatMap((section) => section.lines).find((line) => line.text)?.text || "";
+
+// ---- parts with the same words ---------------------------------------------------------------------------
+
+/**
+ * The other parts that say the same as part `s`, whatever their accents, capitals and commas: [{ s, to }], with the
+ * place in them of each of its lines, or null. A chorus may share only some lines, each in the same place; any other
+ * part only counts when it is the same from beginning to end.
+ */
+export function sameParts(song, s) {
+  const from = song.sections[s];
+  const mine = from?.lines.map((line) => bare(line.text)) || [];
+  if (!mine.some(Boolean)) return [];
+  return song.sections.flatMap((part, i) => {
+    if (i === s || part.kind !== from.kind) return [];
+    const to = mine.map((words, l) => (part.lines[l] && bare(part.lines[l].text) === words ? l : null));
+    const whole = part.lines.length === mine.length && !to.includes(null);
+    return whole || (from.kind === "chorus" && to.some((there, l) => there !== null && mine[l])) ? [{ s: i, to }] : [];
+  });
+}
+
+/**
+ * What was written in a part, from the lines `before` to the lines `after`, done in its `twins` too: [{ s, to, lines }],
+ * as `sameParts` tells them and with the lines they have. Only what changed is written there, each chord of theirs
+ * staying over its letter; a line that was not the same is left alone.
+ */
+export function writeSame(before, after, twins) {
+  const [was, now] = [before, after].map((lines) => lines.map((line) => line.text));
+  let head = 0;
+  while (head < was.length && head < now.length && was[head] === now[head]) head++;
+  let tail = 0;
+  while (tail < was.length - head && tail < now.length - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  const end = was.length - tail;
+  const words = now.slice(head, now.length - tail);
+  if (head === end && !words.length) return twins;
+  return twins.map(({ to, lines, ...twin }) => {
+    const there = to.slice(head, end);
+    const start = head < end ? there[0] : head < was.length ? to[head] : lines.length;
+    const together = start !== null && there.every((at, i) => at === start + i);
+    // Lines written between two: both have to be there, one after the other.
+    const between = head < end || (head === 0 ? start === 0 : to[head - 1] === start - 1);
+    if (together && between) {
+      const more = words.length - (end - head);
+      const made = !words.length ? [] : head < end ? reflow(lines.slice(start, start + end - head), words.join("\n")) : words.map((text) => ({ text, chords: [] }));
+      return { ...twin, to: [...to.slice(0, head), ...words.map((_, i) => start + i), ...to.slice(end).map((at) => at === null ? null : at + more)], lines: [...lines.slice(0, start), ...made, ...lines.slice(start + end - head)] };
+    }
+    if (words.length !== end - head) return { ...twin, to: [...to.slice(0, head), ...words.map(() => null), ...to.slice(end)], lines };
+    const changed = new Map(there.flatMap((at, i) => (at === null || was[head + i] === words[i] ? [] : [[at, words[i]]])));
+    return { ...twin, to, lines: lines.map((line, i) => (changed.has(i) ? reflow([line], changed.get(i))[0] : line)) };
+  });
+}
+
+/**
+ * Part `s` when its writing ends, as the parts it has become: an empty line separates two verses, and the ones at its
+ * ends are nothing. A chorus left empty is the one before it sung again. Null if it stays as it is.
+ */
+export function tidyPart(song, s) {
+  const section = song.sections[s];
+  const parts = splitSection(section);
+  if (parts.length > 1) return parts;
+  const full = (line) => line.text.trim() || line.chords.length;
+  const first = section.lines.findIndex(full);
+  if (first < 0) {
+    const sung = section.kind === "chorus" && section.lines.length > 0 && song.sections.slice(0, s).some((one) => one.kind === "chorus" && wordsOf(one));
+    return sung ? [{ ...section, lines: [] }] : null;
+  }
+  const lines = section.lines.slice(first, section.lines.findLastIndex(full) + 1);
+  return lines.length < section.lines.length ? [{ ...section, lines }] : null;
+}
+
+// ---- chords played on a piano ----------------------------------------------------------------------------
+
+const RAISED = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // letters over the tonic of a diminished chord, which leads up: C#dim in C
+
+/** A chord told by its keys, which know no names, written as this song would: as it has it already, or as its key does. */
+export function spelledIn(song, name) {
+  const parts = splitChord(name);
+  if (!parts) return name;
+  const at = pitch(parts.root);
+  const key = keyOf(song);
+  const tonic = key?.replace(/m$/, "") || "C";
+  const step = mod(at - pitch(tonic));
+  const letters = parts.quality.startsWith("dim") || parts.quality === "m7b5" ? RAISED[step] : step === 6 ? 3 : LETTERS[step];
+  const root = [...chordsOf(song), ...chordsOfKey(key)].map((one) => splitChord(one)?.root).find((one) => one && pitch(one) === at) || shiftChord(tonic, step, letters);
+  return root + parts.quality + (parts.bass ? `/${bassesOf(root)[pitch(parts.bass)]}` : "");
+}

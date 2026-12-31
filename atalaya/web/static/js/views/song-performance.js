@@ -5,9 +5,13 @@ import { Icon } from "../icons.js";
 import { fromSheet, mixPlan, sheetCues } from "../songs-arrangement.js";
 import { audible } from "../songs-band.js";
 import { findBar, linkSheet } from "../songs-cues.js";
+import { useLead } from "../songs-lead.js";
 import { toast } from "../store.js";
 import { savedForStage } from "./song-edition.js";
-import { PracticeSheet } from "./song-practice-sheet.js";
+import { FloatingMixer } from "./song-arranger.js";
+import { Groove } from "./song-groove.js";
+import { Monitor } from "./song-output.js";
+import { PracticeSheet, SpotSwitch, ViewMenu, useView } from "./song-practice-sheet.js";
 import { Transport, listeningSettings, useBand } from "./song-transport.js";
 
 function transpose(plan, steps) {
@@ -19,8 +23,11 @@ function transpose(plan, steps) {
 
 // Remount for each song, so switching songs releases the audio and resets the mix.
 export function Performance({ song, notation, live, box, ear, roll, returned, backing, room }) {
-  const desk = useRef(null);
-  const [wide, setWide] = useState(false);
+  const desk = useRef(null), trigger = useRef(null);
+  const view = useView();
+  const { wide, setWide } = view;
+  const [open, setOpen] = useState(null); // over the sheet: "rhythm" | "mixer"
+  const shut = () => setOpen(null);
   const [rhythm] = useState(() => listeningSettings(song.id));
   const [saved, setSaved] = useState(null);
   const [attempt, retry] = useState(0);
@@ -35,6 +42,7 @@ export function Performance({ song, notation, live, box, ear, roll, returned, ba
   const index = place?.section ?? 0;
   const part = sounding?.parts[index];
   const band = useBand({ plan: sounding, selected: part?.id, read: () => current.current, played: () => {} }, rhythm, { scope: "song" }, backing.on);
+  const { leads, heard } = useLead({ ear, band, links, plan });
   useEffect(() => {
     if (!backing.on || saved) return;
     let active = true;
@@ -74,25 +82,37 @@ export function Performance({ song, notation, live, box, ear, roll, returned, ba
   const toggle = () => {
     if (backing.on) band.stop();
     setError(false);
+    shut();
     backing.set(!backing.on);
   };
-  const tools = html`<div class="sa-stage-tools">
-    <button type="button" class="btn small sa-backing" aria-pressed=${String(backing.on)} aria-label="Acompañamiento"
-      title=${backing.on ? "Parar y ocultar el acompañamiento" : "Mostrar el acompañamiento"} onClick=${toggle}>
-      <${Icon} name=${backing.on ? "check" : "plus"} />Acompañamiento</button>
-    ${sounding ? html`<button type="button" class="btn small sa-hold" aria-pressed=${String(band.repeat)} aria-label="Repetir parte"
-        title=${band.repeat ? "Continuar al terminar esta parte" : "Repetir esta parte hasta que lo desactives"} onClick=${band.hold}>
-        <${Icon} name="repeat" /><span>${band.repeat ? "En bucle" : "Repetir"}</span></button>
-      <small>${band.cursor?.bpm ?? sounding.bpm} BPM</small>` : backing.on && !error && html`<small role="status">Abriendo…</small>`}
-  </div>`;
+  const switcher = (name, close = () => {}) => html`<button type="button" class=${name} aria-pressed=${String(backing.on)} aria-label="Acompañamiento"
+    title=${backing.on ? "Parar y ocultar el acompañamiento" : "Mostrar el acompañamiento"} onClick=${() => { close(); toggle(); }}>
+    <${Icon} name=${backing.on ? "check" : "plus"} /><span>Acompañamiento${backing.on && html`<small>Pulsa para quitarlo</small>`}</span></button>`;
   return html`<div class="sa-desk sa-performance" ref=${desk} data-wide=${wide ? "" : null}>
-    ${sounding && html`<${Transport} plan=${sounding} index=${index} band=${band} notation=${notation}
-      start=${place && { id: part.id, bar: place.bar }} available=${available}
-      mix=${mix} reset=${() => apply(saved)} disableBacking=${toggle} />`}
+    <${Transport} label="Reproducción en directo" plan=${sounding} index=${index} band=${band} notation=${notation}
+      start=${place && { id: part?.id, bar: place.bar }} heard=${heard} available=${available} warning="Activa una pista con volumen en Ritmo, Más ajustes."
+      lead=${wide && html`<strong class="sa-song">${song.title}</strong>`}
+      before=${sounding ? html`<button type="button" class="btn small sa-hold" aria-pressed=${String(band.repeat)} aria-label="Repetir parte"
+          title=${band.repeat ? "Continuar al terminar esta parte" : "Repetir esta parte hasta que lo desactives"} onClick=${band.hold}>
+          <${Icon} name="repeat" /><span>${band.repeat ? "En bucle" : "Repetir"}</span></button>`
+        : backing.on ? !error && html`<small class="sa-opening" role="status">Abriendo…</small>` : switcher("btn small sa-backing")}
+      rhythm=${{ trigger, open: open === "rhythm", toggle: () => setOpen(open === "rhythm" ? null : "rhythm") }}
+      menu=${(close) => html`${plan && html`<div class="sa-menu-volume"><${Monitor} volume=${band.volume} change=${(volume) => band.config({ volume })} /></div>`}
+        <${ViewMenu} view=${view} seek=${plan && seek} close=${close} expand=${() => setWide(true)} />
+        ${plan && html`<${SpotSwitch} view=${view} />`}
+        ${backing.on && switcher("sa-option sa-backing", close)}`}>
+      ${wide && html`<button type="button" class="btn small" aria-label="Reducir atril" title="Volver a los mandos" onClick=${() => setWide(false)}><${Icon} name="shrink" /></button>`}
+    <//>
     ${backing.on && error && html`<div class="sg-warn sg-row" role="alert">No se pudo abrir el ensayo.
       <button type="button" class="btn small" onClick=${() => retry(attempt + 1)}>Reintentar</button></div>`}
-    <${PracticeSheet} song=${song} notation=${notation} workspace=${{ live, ear, box, tools, room, rolling: roll.on }}
-      desk=${desk} wide=${wide} setWide=${setWide} band=${band} link=${links?.[section]}
-      bar=${band.cursor?.bar ?? place?.bar ?? 0} seek=${plan && seek} available=${!plan || available} />
+    <div class="sa-workspace">
+      <${PracticeSheet} song=${song} notation=${notation} workspace=${{ live, ear, box, room, rolling: roll.on }}
+        desk=${desk} view=${view} band=${band} link=${links?.[section]}
+        bar=${band.cursor?.bar ?? place?.bar ?? 0} seek=${plan && seek} />
+      ${plan && open === "rhythm" && html`<${Groove} plan=${plan} band=${band} song=${song} leads=${leads} temporary apply=${(next) => apply(next)}
+        more=${() => setOpen("mixer")} close=${shut} />`}
+    </div>
+    ${plan && open === "mixer" && html`<${FloatingMixer} plan=${sounding} section=${section} trigger=${trigger} dismiss=${shut}
+      band=${band} reset=${() => apply(saved)} disableBacking=${toggle} mix=${mix} />`}
   </div>`;
 }

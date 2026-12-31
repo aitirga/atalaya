@@ -9,6 +9,7 @@ import { Ear, HOP, scoreOf } from "./songs-ear.js";
 import { Keys } from "./songs-keys.js";
 import { findPiano, hearPiano, pianoHere, watchPiano } from "./songs-piano.js";
 import { Place } from "./songs-place.js";
+import { lasts } from "./songs-roll.js";
 import { readPref, writePref } from "./store.js";
 
 // As it is: what cleans a voice takes the piano for noise.
@@ -154,7 +155,7 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {
       if (!score && mic.state !== "off") mic.stop();
       return undefined;
     }
-    const place = new Place(song, { score });
+    const place = new Place(song, { score, seconds: lasts(song) });
     follower.current = place;
     let [doubt, looks, playing] = [0, 0, false];
     const hear = (look) => {

@@ -14,26 +14,29 @@
   color: var(--text);
   overflow-wrap: break-word;
 }
-.sb-section { position: relative; padding-left: 1.5em; }
+.sb-section { display: block; position: relative; padding-left: 1.5em; }
 .sb-section h3 { margin: 0 0 0.15em; font: 700 0.68em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
-/* A chorus is on tinted paper, with a bar at its side. */
-.sb-section.chorus::before { content: ""; position: absolute; inset: -0.35em -0.3em -0.35em 0.45em; border-left: 3px solid var(--sb-label); border-radius: 4px 0.6em 0.6em 4px; background: color-mix(in srgb, var(--sb-label) 7%, transparent); pointer-events: none; }
-.sb-section.chorus > * { position: relative; }
-/* In columns nothing may stick out of the part: it would show at the foot of the column before and, at the side of
-   the last one, it would pass for a song that does not fit (fit.js). */
-:is(.tv-fit, .sv-paper) .sb-section.chorus { padding-block: 0.35em; padding-right: 0.3em; }
-:is(.tv-fit, .sv-paper) .sb-section.chorus::before { inset-block: 0; right: 0; }
-.sb-number { position: absolute; left: 0; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
+/* Where the song is: one bar at the side of the part, and the others a little back, still easy to read ahead. Nothing
+   takes room or sticks out, so nothing moves. The bar leaves by the foot of a part and comes in by the head of the
+   next, which is seen as one that goes down the song. */
+.sb-section::before, .sb-again::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; border-radius: 3px; background: var(--sb-chord); pointer-events: none;
+  transform: scaleY(0); transform-origin: bottom; transition: transform 0.38s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.sb-section.now::before, .sb-again.now::before { transform: none; transform-origin: top; }
+.sb-section, .sb-again { transition: opacity 0.45s; }
+.sb-sheet.led > :is(.sb-section, .sb-again):not(.now) { opacity: 0.62; }
+/* The chord being played, which is only a guess when it comes from what is heard. */
+.sb-chord[aria-current] { text-decoration: underline 0.13em; text-underline-offset: 0.16em; }
+@media (prefers-reduced-motion: reduce) { .sb-section, .sb-again, .sb-section::before, .sb-again::before { transition: none; } }
+.sb-number { position: absolute; left: 0.45em; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
 .sb-number:has(+ .sb-line .sb-chord) { padding-top: 1.32em; }
-/* The part being sung, when somebody leads: its paper is tinted, and nothing moves. */
-.sb-section.now, .sb-again.now { border-radius: 0.6em; background: color-mix(in srgb, var(--sb-label) 13%, transparent); box-shadow: 0 0 0 0.4em color-mix(in srgb, var(--sb-label) 13%, transparent); }
 .sb-sheet [role="button"] { cursor: pointer; }
-.sb-again { margin: 0; padding-left: 0.45em; }
+.sb-again { position: relative; margin: 0; padding-left: 1.5em; }
 /* What is sung again: the chorus, in full; a line, in outline. */
 .sb-bis { display: inline-block; border: 1.5px solid var(--sb-label); border-radius: 99px; font: 700 0.62em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); white-space: nowrap; }
-/* «← Leloa»: the chorus goes in here, in a band as wide as the chorus itself. */
-.sb-again span { display: flex; align-items: center; gap: 0.6em; margin-right: -0.35em; padding: 0.3em 1.1em; border-left: 3px solid var(--sb-label); border-radius: 4px 0.7em 0.7em 4px; background: color-mix(in srgb, var(--sb-label) 13%, transparent); font: 700 0.86em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
-:is(.tv-fit, .sv-paper) .sb-again span { margin-right: 0; }
+/* «← Leloa»: the chorus goes in here. */
+.sb-again span { display: flex; align-items: center; gap: 0.6em; padding: 0.1em 0; font: 700 0.86em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
 .sb-again i { position: relative; flex: none; width: 1.25em; height: 0.7em; }
 .sb-again i::before { content: ""; position: absolute; inset: calc(50% - 1px) 0 auto 1px; height: 2px; background: currentColor; }
 .sb-again i::after { content: ""; position: absolute; top: calc(50% - 0.25em); left: 1px; width: 0.5em; height: 0.5em; border: solid currentColor; border-width: 0 0 2px 2px; box-sizing: border-box; transform: rotate(45deg); }

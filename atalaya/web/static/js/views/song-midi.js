@@ -222,7 +222,8 @@ function Capture({ request, close, part, meter, notation, limit, extra, accept }
   <//><//>`;
 }
 
-export function MidiButton({ disabled, editor, songId, ...props }) {
+/** `taking(on)` is told while the keys are for this panel, and not for following the song. */
+export function MidiButton({ disabled, editor, songId, taking, ...props }) {
   const [request, setRequest] = useState(null);
   const trigger = useRef(null);
   const open = () => {
@@ -238,8 +239,10 @@ export function MidiButton({ disabled, editor, songId, ...props }) {
     if (!request) return;
     const app = trigger.current.closest(".sa-rehearsal");
     app.inert = true;
+    taking?.(true);
     return () => {
       app.inert = false;
+      taking?.(false);
       trigger.current?.focus({ preventScroll: true });
     };
   }, [request]);

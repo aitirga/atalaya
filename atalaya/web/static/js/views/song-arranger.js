@@ -159,7 +159,7 @@ export function Mixer({ part, meter, patch, generate, measuring, compact = false
   </section>`;
 }
 
-function MixerTempo({ bpm, patch, locked, current }) {
+export function MixerTempo({ bpm, patch, locked, current }) {
   const taps = useRef([]), timeout = useRef();
   const [hint, show] = useState("");
   useEffect(() => () => clearTimeout(timeout.current), []);
@@ -230,7 +230,7 @@ export function FloatingMixer({ plan, section, locked, mix, trigger, dismiss, re
       const play = trigger.current.closest(".sa-transport").querySelector(".sa-play").getBoundingClientRect();
       if (x + w > play.left && x < play.right && y + h > play.top && y < play.bottom) {
         if (play.bottom + h + 16 <= innerHeight) y = play.bottom + 8;
-        else if (play.left >= w + 16) x = Math.max(8, trigger.current.getBoundingClientRect().left - w - 8);
+        else if (play.left >= w + 16) x = play.left - w - 8;
         else if (play.top >= h + 16) y = play.top - h - 8;
       }
     }

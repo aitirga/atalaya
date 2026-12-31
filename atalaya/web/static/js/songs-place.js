@@ -15,16 +15,17 @@ const STAGES = 3; // a chord goes by in three steps: it may last half as long as
 const UNIT = 0.6; // seconds a syllable lasts, more or less
 const OVERTONES = [[0, 1], [7, 0.3], [4, 0.12]]; // of a note: its octaves, its twelfth, and the third over them
 
-// Found with invented performances of the house's songs (tools/songbook_follow.mjs) and one recording.
+// Found with invented performances of the house's songs (tools/songbook_follow.mjs) and one real recording: there,
+// the easier it is to go back, the more it mistakes a verse for the one before.
 export const KNOBS = {
   trust: 1.1, // how much one look counts
   bass: 0.35, // of it, the left hand
   free: 0.12, // what is not in the song: this much more like it than any place of it
   skip: 0.03, // a chord left out
   line: 0.02, // from the end of a line, to the start of it again
-  again: 0.05, // from the end of a part, the same again
-  other: 0.05, // or any other
-  leap: 0.0003, // from anywhere, to the start of a line
+  again: 0.02, // from the end of a part, the same again
+  other: 0.01, // or any other
+  leap: 0.00003, // from anywhere, to the start of a line
   rest: 0.01, // from a chord to something that is not written
   back: 0.12, // and back
   past: 0.5, // of it, having been in place of the next chord: a wrong one
@@ -57,7 +58,7 @@ function shapeOf(name) {
 }
 
 export class Place {
-  constructor(song, { knobs = {}, score = scoreOf(song) } = {}) {
+  constructor(song, { knobs = {}, seconds = null, score = scoreOf(song) } = {}) {
     this.knobs = { ...KNOBS, ...knobs };
     this.score = score;
     const { chords, lines } = score;
@@ -81,7 +82,7 @@ export class Place {
     this.twinAt = chords.map((_, i) => `${like[this.partAt[i]].length}.${like.indexOf(like[this.partAt[i]])}.${i - this.opens[this.partAt[i]]}`);
     this.lasts = new Map(); // of each of those: { mean (in units), seen }
     this.long = Float32Array.from(chords, (one) => Math.max(1.5, one.to - one.from));
-    this.unit = this.slow = UNIT; // seconds
+    this.unit = this.slow = seconds ? Math.max(0.2, Math.min(2, seconds / this.long.reduce((sum, one) => sum + one, 0))) : UNIT;
     this.size = this.count * STAGES;
     this.held = Array.from({ length: 12 * PACES.length }, () => new Float32Array(this.size));
     this.spare = PACES.map(() => new Float32Array(this.size));

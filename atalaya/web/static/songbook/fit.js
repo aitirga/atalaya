@@ -4,9 +4,13 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../vendor/preact-htm.js";
 
 /** `most` is the largest type, as a share of the screen's height. What does not fit even with the `least` one is
- * marked "over", for its style to say what then. */
-export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, className = "tv-fit", children }) {
+ * marked "over", for its style to say what then. It is measured again with each `what`. A change in `edited` keeps the
+ * size while the song still fits, and nothing is measured with `hold`: what is under somebody's hand stays there. */
+export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, edited = null, hold = false, className = "tv-fit", children }) {
   const box = useRef(null);
+  const again = useRef(null);
+  const held = useRef(hold);
+  held.current = hold;
   const [font, setFont] = useState(0); // measured again once the serif is here
   useEffect(() => { document.fonts.ready.then(() => setFont((n) => n + 1)); }, []);
   useLayoutEffect(() => {
@@ -14,6 +18,7 @@ export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, class
     const fit = () => {
       const [wide, tall] = [el.clientWidth, el.clientHeight];
       if (!wide || !tall) return;
+      const place = el.scrollTop; // trying other sizes would take it to the top
       const holds = (size) => {
         el.style.setProperty("--size", `${size}px`);
         return el.scrollWidth <= wide + 1 && el.scrollHeight <= tall + 1;
@@ -48,11 +53,23 @@ export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, class
       el.style.columnCount = best.count;
       el.style.setProperty("--size", `${best.size}px`);
       el.classList.toggle("over", !best.score);
+      el.scrollTop = place;
     };
+    again.current = fit;
     fit();
-    const watch = new ResizeObserver(fit);
+    let width = el.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (held.current && el.clientWidth === width) return; // a keyboard, or a note below that takes two rows
+      width = el.clientWidth;
+      fit();
+    });
     watch.observe(el);
     return () => watch.disconnect();
   }, [what, font]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (hold || el.classList.contains("over")) return;
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) again.current();
+  }, [edited, hold]);
   return html`<div class=${className} ref=${box}>${children}</div>`;
 }

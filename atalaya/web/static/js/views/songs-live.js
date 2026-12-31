@@ -10,11 +10,11 @@ import { keyOf, shiftKey, showChord } from "../../songbook/model.js";
 import { SongSheet } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { Portal, Sheet } from "../sheet.js";
-import { MIC_PROBLEMS, useListening } from "../songs-listen.js";
+import { useListening } from "../songs-listen.js";
 import { foresee, readiness } from "../songs-queue.js";
 import { useRoll } from "../songs-roll.js";
 import { toast } from "../store.js";
-import { Rhythm } from "./song-rhythm.js";
+import { FollowButton, heard, useFollowProblems } from "./song-follow.js";
 import { Tone } from "./song-tone.js";
 import { Sure } from "./songs-cards.js";
 import { News, Panel, Peek } from "./songs-panel.js";
@@ -84,7 +84,7 @@ function Begin({ data, send, home }) {
 function useTurn(song, live, send, scroller) {
   const keys = useRef(null);
   keys.current = (event) => {
-    if (!song || event.target.closest?.("input, textarea, select, [role=dialog], .sg-grip, .sa-floating") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!song || event.target.closest?.("input, textarea, select, [role=dialog], .sg-grip, .sa-floating, .sa-drawer, .sa-pop") || event.metaKey || event.ctrlKey || event.altKey) return;
     const step = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[event.key];
     if (!step || (event.key === " " && event.target.closest?.("button, a, [role=button]"))) return;
     event.preventDefault();
@@ -101,12 +101,11 @@ function useTurn(song, live, send, scroller) {
 }
 
 /** The tone of what is sung and what is known of its chords. */
-function Tools({ song, live, notation, home, send, leave, rhythm }) {
+function Tools({ song, live, notation, home, send, leave }) {
   const [said, look] = readiness(song, live.playing.includes(song.id));
   return html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
     ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
     ${said !== "Lista" && html`<span class=${`sg-tag${look ? " warn" : ""}`}>${said.replace("Lista, ", "").replace(/^./, (one) => one.toUpperCase())}</span>`}
-    ${rhythm}
     <a class="btn small" href=${`${home}/${song.id}/directo`} onClick=${leave}><${Icon} name="pen" />Editar</a></div>`;
 }
 
@@ -119,18 +118,15 @@ function Roll({ roll }) {
 
 /** The song kept where it is being played, by ear. */
 function Listen({ ear }) {
-  if (!ear.can) return null;
-  const on = ear.state !== "off";
-  const said = ear.state === "opening" ? "Abriendo el micrófono…" : ear.lost ? "No sé por dónde vas. Toca la parte que suena." : ear.bpm ? `Pulso · ${ear.bpm} BPM` : ear.section === null ? "Escuchando. Empieza cuando quieras." : "";
-  return html`<button type="button" class="sl-roll" aria-pressed=${String(on)} aria-label=${on ? "Dejar de escuchar" : "Que la letra me siga al tocar"} onClick=${ear.toggle}><${Icon} name=${on ? "pause" : "mic"} /><span>${on ? "Parar" : "Me sigue"}</span></button>
-    ${on && said && html`<p class="sl-pace sl-heard" role="status">${said}</p>`}`;
+  const said = heard(ear, true);
+  return html`<${FollowButton} ear=${ear} />${said && html`<p class="sl-pace sl-heard" role="status">${said}</p>`}`;
 }
 
 /** The two ways for the song to move by itself, one at a time: at its pace, or by ear. */
 function useMoving({ send, ...where }) {
   const roll = useRoll(where);
   const ear = useListening({ ...where, say: (section) => send({ section }) });
-  useEffect(() => { if (ear.problem) toast(MIC_PROBLEMS[ear.problem]); }, [ear.problem]);
+  useFollowProblems(ear);
   return [roll, { ...ear, toggle: () => { if (roll.on) roll.toggle(); ear.toggle(); } }];
 }
 
@@ -158,12 +154,11 @@ function Leader({ song, live, notation, send, returned, room, draw }) {
   const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => paper.current?.querySelector(".sb-sheet"), inset: [10, 14] });
   const stand = useSlot(html`<${Performance} song=${song} live=${live} notation=${notation} box=${paper}
     returned=${returned} ear=${ear} roll=${roll} backing=${backing} room=${room} />`);
-  const rhythm = useSlot(backing.on ? html`<${Rhythm} id=${song.id} ear=${ear} compact=${!room} />` : null);
-  return draw({ paper, ear, roll, stand, rhythm });
+  return draw({ paper, ear, roll, stand });
 }
 
 /** On a phone: the song in the page, with the controls at its foot. */
-function Singing({ song, number, live, notation, home, send, back, leave, paper, ear, roll, stand, rhythm }) {
+function Singing({ song, number, live, notation, home, send, back, leave, paper, ear, roll, stand }) {
   useEffect(() => {
     paper.current?.closest(".sl-now")?.scrollIntoView({ block: "start" });
   }, [song.id]);
@@ -175,7 +170,6 @@ function Singing({ song, number, live, notation, home, send, back, leave, paper,
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-    ${rhythm}
     <${Listen} ear=${ear} />
     ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
     <button type="button" class="sl-next" aria-label=${live.next ? "Canción siguiente" : "No quedan más"} disabled=${!live.next} onClick=${() => send({ song: live.next })}><span>${live.next ? "Canción siguiente" : "No quedan más"}</span><${Icon} name="next" /></button>
@@ -198,7 +192,7 @@ function useMedia(query) {
 }
 
 /** An iPad on the piano: nothing but the song, what it is led with, and the list. */
-function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, paper, ear, roll, stand, rhythm }) {
+function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, paper, ear, roll, stand }) {
   const beside = useMedia(BESIDE);
   const [more, setMore] = useState(false);
   const list = !song || open;
@@ -222,7 +216,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
     <main class="sv-song">
       ${song
-        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} rhythm=${rhythm} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(paper.current?.firstElementChild?.scrollTop || 0)} /></div>
+        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(paper.current?.firstElementChild?.scrollTop || 0)} /></div>
             ${stand}`
         : html`<div class="sv-idle">
             ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}

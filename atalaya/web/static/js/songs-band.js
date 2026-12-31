@@ -188,7 +188,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
   const previous = session?.type;
   const context = new AudioContext();
   const { input: master, volume: setVolume } = monitor(context, volume);
-  let closed = false, timer, start, nextAt, lastBeat, countBpm, leap = null;
+  let closed = false, timer, start, nextAt, lastBeat, countBpm, leap = null, upbeat = 0;
   // The A/B sheet has its own transport. Watch the route for that player as well, even
   // when the main controls underneath the sheet are not playing anything.
   const devices = sink && globalThis.navigator?.mediaDevices;
@@ -304,7 +304,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       if (!pending.length) { close(); done(); return; }
       const now = pending[0];
       if (leap && now.leap === leap) leap = null; // it is there
-      const count = !!countIn && now.number === 0 && time < now.at;
+      const count = start < now.at && now.number === 0 && time < now.at;
       const elapsed = Math.max(0, time - (count ? start : now.at));
       const meter = now.plan.meter;
       const beats = pulses(meter);
@@ -312,11 +312,12 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       // Three chords in four beats and four in 6/8 both change between beat markers.
       const cell = elapsed / now.seconds * METERS[meter].cells;
       const chord = count ? 0 : Math.max(0, chordCells(meter, now.chords.length).findLastIndex((at) => cell >= at));
-      const key = `${now.number}/${count}/${beat}/${chord}/${pending.length}`;
+      const early = count && upbeat > 0 && time >= now.at - upbeat; // the piano is to begin, before the band
+      const key = `${now.number}/${count}/${early}/${beat}/${chord}/${pending.length}`;
       if (key === lastBeat) return;
       lastBeat = key;
       position({ section: now.section, bar: now.bar, number: now.number, lap: now.lap,
-        bpm: count ? countBpm : now.bpm, meter, count, beat, chord, chords: now.chords, queued: pending[1]?.chords }, now.plan);
+        bpm: count ? countBpm : now.bpm, meter, count, upbeat: early, beat, chord, chords: now.chords, queued: pending[1]?.chords }, now.plan);
     } catch { fail("audio"); }
   };
   // A change during the look-ahead window can still land on the downbeat.
@@ -349,10 +350,11 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       const count = countIn && renderBar(drums(plan.meter, plan.parts[firstSection], first.bar), countBpm, true);
       start = context.currentTime + 0.06;
       nextAt = start;
-      if (count) {
-        source(buffer(count), 0.85, start);
-        nextAt += count.length / RATE;
-      }
+      // A song that begins before the beat: the piano enters alone and the band comes in with it on the first bar.
+      const { pulses: beats, cells } = METERS[plan.meter];
+      if (plan.pickup && !span && !firstSection && !first.bar) upbeat = plan.pickup * 60 * beats / (cells * countBpm);
+      if (count) source(buffer(count), 0.85, start);
+      nextAt += count ? count.length / RATE : upbeat;
       queue(first);
       timer = setInterval(tick, 35);
       tick();
@@ -373,11 +375,12 @@ export function playBand({ read, startId, startBar = 0, loop, practice, repeat =
       if (on && pending.some((entry) => entry.section !== section)) repeat = false;
       return repeat;
     },
-    /** Go on from another place at the next bar: whoever plays is there. */
+    /** Go on from another place at the next bar: whoever plays is there. False in a loop, which goes nowhere. */
     jump(section, bar) {
-      if (closed || span || !read().parts[section]?.bars[bar]) return;
+      if (closed || span || !read().parts[section]?.bars[bar]) return false;
       leap = { section, bar };
       refresh();
+      return true;
     },
     mix() {
       for (const queued of pending) {

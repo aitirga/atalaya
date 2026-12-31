@@ -7,39 +7,86 @@
 .sa-rehearsal, .sa-desk, .sa-workspace, .sa-controls, .sa-generator, .sa-take, .sa-steps, .sa-controls .card {
   display: flex; flex-direction: column; min-width: 0; gap: 12px;
 }
-.sa-rehearsal, .sa-desk, .sa-editors, .sa-steps, .sa-transport { contain: inline-size; }
+.sa-rehearsal, .sa-desk, .sa-editors, .sa-steps { contain: inline-size; }
 .sa-controls .card { contain: inline-size; width: 100%; }
 .sa-controls .card { padding: clamp(12px, 1.6vw, 17px); min-width: 0; }
 .sa-controls { container: controls / inline-size; }
 .sa-controls > * { flex: none; }
 .sa-different { padding: 0 6px; }
-.page:has(.sa-score) { max-width: 1480px; }
-.page:has(.sa-score) .panel-switch { display: none; }
-.song-editor.sa-rehearsal:has(.sa-score) { width: 100%; }
+
+/* ---- the words have the whole screen: one bar over them, and nothing of Atalaya ---- */
+html:has(.sa-rehearsal .sa-score), html:has(.sa-rehearsal .sa-score) body { overflow: hidden; }
+html:has(.sa-rehearsal .sa-score) :is(.topbar, .nav, .panel-switch) { visibility: hidden; }
+/* While a page comes in it is moved, and what is fixed inside it would be laid out in it instead of on the screen. */
+.page > .panel-body:has(.sa-score) { animation: none; }
+:is(.sg-one, .sl-editing):has(.sa-score) {
+  position: fixed; z-index: 35; inset: 0; display: flex; flex-direction: column; gap: 8px; background: var(--bg); touch-action: manipulation;
+  padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+}
+:is(.sg-one, .sl-editing):has(.sa-score) > :not(.sa-rehearsal) { flex: none; }
+.sl-editing .sl-editing-bar { padding: 7px 8px 7px 16px; }
+.song-editor.sa-rehearsal:has(.sa-score) { flex: 1; width: 100%; min-height: 0; gap: 8px; }
+.sa-rehearsal > :not(.sa-desk) { flex: none; }
+.sa-desk[data-sheet], .sa-performance { flex: 1; min-height: 0; gap: 8px; }
+.sa-workspace { position: relative; }
+:is(.sa-desk[data-sheet], .sa-performance) .sa-workspace { flex: 1; min-height: 0; gap: 0; }
 .sa-score {
-  display: flex; flex-direction: column; min-width: 0; min-height: 0; height: clamp(340px, 49dvh, 550px);
-  contain: inline-size; border-radius: 20px; border: 1px solid var(--line); background: var(--surface-solid);
+  display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  contain: inline-size; border-radius: 18px; border: 1px solid var(--line); background: var(--surface-solid);
 }
-.sa-sheet-bar, .sa-view, .sa-song-tools { display: flex; align-items: center; gap: 6px; }
-.sa-status { font-size: 12.5px; color: var(--text-3); }
-.sa-status > span { font-weight: 600; }
-@media (max-width: 620px) { .sa-status > span { display: none; } }
-.sa-sheet-bar {
-  flex-wrap: wrap; justify-content: space-between; padding: 9px 10px;
-  border-bottom: 1px solid var(--line); container: toolbar / inline-size;
-}
-.sa-view { justify-content: space-between; }
-.sa-view .round { width: 40px; height: 40px; border: 1px solid var(--line); }
-.sa-view .btn.small { padding-inline: 10px; }
-.sa-view .sv-size button { height: 36px; min-width: 39px; padding-inline: 10px; font-size: 13px; }
-.sa-view .sa-follow[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .sa-score .sv-stand { flex: 1; }
-.sa-score .sv-paper { padding-block: 18px; }
-.sa-score .sb-line[aria-current] { border-radius: 0.3em; box-shadow: none; }
-.sa-score .sb-chord[aria-current] {
-  border-radius: 0.27em; background: var(--stand); color: white; box-shadow: 0 0 0 0.1em var(--stand);
+.sa-score .sv-paper { padding: 14px 16px; }
+/* Stopped, the mark only says where it would begin; and what is being edited is never dimmed. */
+:is(.sa-score:not([data-moving]), .sa-workspace:has(.se-tray, .sa-details)) .sb-sheet.led > :is(.sb-section, .sb-again) { opacity: 1; }
+.sa-cue { padding: 5px 14px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; text-align: center; }
+.sa-cue span { margin-right: 6px; font-weight: 600; }
+@media (max-width: 700px) { .sa-cue { min-height: calc(2.7em + 11px); } } /* one text or another, the sheet stays as it is */
+.sa-said {
+  position: absolute; z-index: 4; top: 10px; left: 50%; max-width: calc(100% - 24px); margin: 0; padding: 9px 16px; transform: translateX(-50%);
+  border: 1px solid var(--line); border-radius: 22px; background: var(--surface-solid); box-shadow: var(--shadow-pop); font: 560 15px/1.3 var(--font); pointer-events: none;
 }
-.sa-cue { padding: 9px 14px; border-top: 1px solid var(--line); text-align: center; }
+
+/* What opens over the sheet: at its right, or at its foot on a phone. The words stay where they are. */
+.sa-drawer {
+  position: absolute; z-index: 12; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 12px; width: min(430px, 100%); padding: 0 14px 14px;
+  overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-solid); box-shadow: var(--shadow-pop);
+  animation: sa-drawer 0.2s ease-out;
+}
+.sa-drawer > * { flex: none; }
+.sa-drawer[hidden] { display: none; }
+.sa-drawer.sa-controls { background: var(--bg); }
+@keyframes sa-drawer { from { opacity: 0; translate: 18px 0; } }
+.sa-drawer-head { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; gap: 4px; margin: 0 -14px; padding: 7px 8px 7px 16px; background: inherit; border-bottom: 1px solid var(--line); }
+.sa-drawer-head > div { display: flex; align-items: baseline; flex: 1; gap: 9px; min-width: 0; }
+.sa-drawer-head h3 { margin: 0; font: 680 17px/1.3 var(--display); }
+.sa-drawer-head small { overflow: hidden; color: var(--text-2); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.sa-drawer-head .round { flex: none; width: 44px; height: 44px; background: none; }
+.sa-drawer-head .round:disabled { opacity: 0.3; }
+.sa-desk:not([data-sheet], .sa-performance) .sa-drawer { position: static; width: 100%; }
+
+/* «Ritmo»: whole-song choices, all of them a tap away. */
+.sa-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.sa-cards button {
+  display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 54px; padding: 7px 13px; text-align: left; cursor: pointer;
+  border: 1px solid transparent; border-radius: 15px; background: var(--surface-2); color: var(--text); font: 15.5px/1.2 var(--font); touch-action: manipulation;
+}
+.sa-cards b { font-weight: 640; }
+.sa-cards small { color: var(--text-2); font: 500 13px/1.3 var(--font); font-variant-numeric: tabular-nums; }
+.sa-cards small[data-changes] { color: var(--accent); font-weight: 620; }
+.sa-cards button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.sa-cards button:disabled { opacity: 0.55; }
+.sa-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.sa-choice > span { flex: 0 0 78px; font-size: 14px; font-weight: 600; }
+.sa-choice > span small { display: block; color: var(--text-2); font-size: 12px; font-weight: 500; line-height: 1.25; }
+.sa-choice > span:has(small) { flex: 1; }
+.sa-choice output { min-width: 84px; font-size: 14px; font-weight: 620; text-align: center; }
+.sa-choice > .btn.small { flex: none; justify-content: center; width: 44px; min-height: 44px; padding: 0; font-size: 20px; }
+.sa-groove .choice { margin: 0; padding: 0; }
+.sa-choice .choice { flex: 1; }
+.sa-groove .choice-pill { flex: 1 1 auto; justify-content: center; min-height: 44px; padding: 6px 11px; }
+.sa-groove .sa-more { align-self: stretch; justify-content: center; min-height: 44px; }
+.sa-groove .sg-note { margin: 0; }
+
 .sa-page { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; gap: 12px; padding: 12px; }
 .sa-page > * { flex: none; }
 .sa-details { border-radius: 20px; background: var(--surface-solid); border: 1px solid var(--line); min-width: 0; }
@@ -49,83 +96,41 @@
 .sa-details .se-fields { grid-template-columns: minmax(0, 1fr); }
 .sa-details .card { padding: 12px; }
 .sa-score .se-sheet { padding-inline: 8px; }
-.sa-score .se-add { margin: 0 0 1em; }
 .sa-score .se-chip { padding-inline: 0.22em; margin-left: -0.22em; }
 .sa-score .se-chip::after { inset: -8px -4px -3px; }
 .sa-score .se-chip.on { background: var(--accent); color: var(--on-accent); outline: 2px solid var(--accent); outline-offset: 2px; }
-.sa-score .sb-line[data-editing] { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 8px; }
 .sa-score .sb-line:empty { min-height: 1.5em; }
-.sa-song-tools .btn:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--accent-soft); }
 .sa-attention { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
-.sa-cue span { margin-right: 6px; font-size: 13px; font-weight: 600; }
-.sa-lyric textarea { width: 100%; padding: 12px; border: 1px solid var(--accent); background: var(--surface-2); color: var(--text); border-radius: 12px; resize: vertical; font: 500 20px/1.5 Lora, Georgia, serif; }
-.sa-lyric { gap: 14px; }
-.sa-workspace:has(.sa-details) .sa-controls { display: none; }
-.sa-lyric .sg-row { flex-wrap: wrap; }
-.sa-lyric .btn { flex: auto; justify-content: center; }
-.sa-song-tools .btn.small { padding-inline: 10px; gap: 5px; }
-.sa-song-tools .icon { width: 16px; height: 16px; }
 .sa-page .se-photo { position: relative; top: auto; }
 .sa-page .se-photo-body { max-height: 210px; }
 .sa-page .se-block > .choice { flex-wrap: wrap; }
 .sa-page .se-block .choice-pill { padding: 8px; font-size: 13px; }
+@media (min-width: 740px) {
+  .sa-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sa-cards button { padding-inline: 11px; font-size: 14.5px; }
+  .sa-workspace .sa-details { position: absolute; z-index: 11; top: 0; right: 0; bottom: 0; width: min(470px, 100%); box-shadow: var(--shadow-pop); }
+}
+@media (max-width: 739px) {
+  .sa-workspace .sa-details { position: fixed; bottom: 0; left: 0; right: 0; z-index: 45; max-height: 58dvh; padding-bottom: calc(15px + env(safe-area-inset-bottom)); box-shadow: var(--shadow-pop); }
+  .sa-workspace .se-tray { max-height: 53dvh; overflow-y: auto; }
+  :is(.sa-desk[data-sheet], .sa-performance) .sa-drawer { top: auto; left: 0; width: auto; max-height: min(74%, 600px); border-radius: 22px; }
+  @keyframes sa-drawer { from { opacity: 0; translate: 0 26px; } }
+}
+/* The chord tools are docked over the foot of the sheet: the last lines can still be brought above them. */
+.sa-workspace:has(.se-tray) .sv-paper:not(.fit) { padding-bottom: min(340px, 45dvh); }
+.sa-song-tools .btn.small { padding-inline: 10px; gap: 5px; }
+.sa-song-tools .icon { width: 16px; height: 16px; }
 .sa-song-tools .grow { min-width: 78px; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
 .sa-song-tools small { font-size: inherit; }
 .sa-song-tools :is(.error, .refused) { color: var(--warn); }
 .sa-song-tools .round { flex: none; width: 40px; height: 40px; }
-@media (max-width: 739px) {
-  .sa-workspace .sa-score { height: clamp(410px, 56dvh, 590px); }
-  .sa-workspace:has(.se-tray) .sv-paper { padding-bottom: 340px; }
-  .sa-workspace .sa-details { position: fixed; bottom: 0; left: 0; right: 0; z-index: 45; max-height: 58dvh; padding-bottom: calc(15px + env(safe-area-inset-bottom)); box-shadow: var(--shadow-pop); }
-  .sa-workspace .se-tray { max-height: 53dvh; overflow-y: auto; }
-}
-@container toolbar (max-width: 566px) {
-  .sa-view, .sa-song-tools { width: 100%; }
-  .sa-song-tools button:nth-child(2) { margin-right: auto; }
-  .sa-view .sv-size { margin-right: auto; }
-}
-@container toolbar (max-width: 300px) {
-  .sa-song-tools .btn .icon, .sa-view .btn .icon { display: none; }
-  .sa-song-tools .btn.small { padding-inline: 8px; }
-  .sa-view .sv-size button { min-width: 32px; padding-inline: 7px; }
-}
-@media (min-width: 740px) {
-  .page:has(.sa-score) { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-  :is(.sg-one, .sl-editing):has(.sa-score) {
-    display: flex; flex-direction: column; height: calc(100dvh - 100px - env(safe-area-inset-bottom)); min-height: 600px;
-  }
-  .sa-rehearsal:has(.sa-score) { min-height: 540px; flex: 1; }
-  .sa-rehearsal > :not(.sa-desk), .sa-desk[data-sheet] .sa-transport { flex: none; }
-  .sa-desk[data-sheet] { flex: 1; min-height: 480px; }
-  .sa-desk[data-sheet] .sa-workspace {
-    display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(330px, 38%, 510px);
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .sa-desk[data-sheet] .sa-score { height: auto; }
-  .sa-desk[data-sheet] .sa-controls { overflow-y: auto; padding: 1px 3px 14px; }
-  .sa-desk[data-sheet] .sa-controls .card :is(button, input, select, summary) { scroll-margin-block: 14px; }
-  /* The chord tools occupy the same column as the mixer. Keep the line in view. */
-  .sa-workspace:has(.se-tray) .sa-controls { display: none; }
-  .sa-workspace .se-tray {
-    position: static; align-content: start; border-radius: 20px; overflow-y: auto; min-height: 0;
-    background: var(--surface-solid); box-shadow: none; animation: none; border: 1px solid var(--line);
-  }
-  .sa-workspace .se-panes button { padding-inline: 8px; }
-  .sa-workspace .se-tray .round { flex: none; width: 36px; }
-  .sa-workspace .se-keys.grid button { font-size: 14px; }
-}
 html:has(.sa-desk[data-wide]) { overflow: hidden; }
 .sa-desk[data-wide] {
   min-height: 0;
   position: fixed; inset: 0; z-index: 56; background: var(--bg);
-  padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
 }
-.sa-desk[data-wide] .sa-transport { position: static; }
-.sa-desk[data-wide] .sa-workspace { display: flex; flex: 1; min-height: 0; height: auto; }
-.sa-desk[data-wide] .sa-score { flex: 1; height: auto; }
-.sa-desk[data-wide] .sa-controls, .sa-desk[data-wide] .sa-cue { display: none; }
-.sa-desk[data-wide] .sa-sheet-bar strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
-@container toolbar (max-width: 566px) { .sa-sheet-bar strong { display: none; } }
+.sa-desk[data-wide] .sa-cue { display: none; }
 .sa-desk .sa-heading, .sa-generator .sa-heading {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px;
 }
@@ -145,7 +150,7 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
 }
 .sa-desk option, .sa-midi option { background: var(--surface-solid); color: var(--text); }
 .sa-desk :is(select, input, button):focus-visible, .sa-generator :is(button, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* What takes the focus comes to rest clear of the fixed transport and of the floating navigation. */
+/* What takes the focus comes to rest clear of what stays over it. */
 .sa-controls .card :is(button, input, select, summary) { scroll-margin-block: 200px 96px; }
 
 /* One slider for tempo, tracks and listening. --fill goes from 0 to 1. */
@@ -169,31 +174,124 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
 .sa-desk input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 6px var(--accent); }
 .sa-desk input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 6px var(--accent); }
 
-/* On phones Casa's switch scrolls away. On larger screens the dock stays at the top. */
-.sa-transport { display: block; width: 100%; z-index: 10; container: transport / inline-size; }
-@media (min-height: 480px) { .sa-transport { position: sticky; top: 84px; } }
-.sa-desk .sa-now {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 9px 16px; border-radius: 20px; color: #fff; padding: 12px 16px;
-  background: linear-gradient(118deg, #6f1c2a, #9d2835 68%, #b43e39); box-shadow: 0 14px 26px -18px rgb(50 8 16 / 0.8);
+/* ---- the bar. What sounds is red, and the beat runs along its edge ---- */
+.sa-transport { position: relative; z-index: 30; flex: none; width: 100%; container: transport / inline-size; }
+.sa-desk:not([data-sheet], .sa-performance) .sa-transport { position: sticky; top: calc(8px + env(safe-area-inset-top)); }
+@media (min-width: 761px) { .sa-desk:not([data-sheet], .sa-performance) .sa-transport { top: 84px; } }
+.sa-now {
+  position: relative; display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 5px 7px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--surface-solid); color: var(--text);
 }
-.sa-chord { display: flex; flex: 1 1 0; flex-direction: column; gap: 1px; min-width: 0; }
-.sa-chord small { display: flex; gap: 4px; color: #ffedea; font: 620 14px/1.3 var(--font); }
+.sa-now .btn.small, .sa-now .sa-play { flex: none; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; gap: 7px; touch-action: manipulation; }
+.sa-now .btn.small:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--accent-soft); color: var(--accent); }
+.sa-now .btn .icon { flex: none; width: 19px; height: 19px; }
+.sa-now .se-head { display: flex; align-items: center; flex: 1 1 130px; gap: 4px; min-width: 44px; margin: 0; padding: 0; }
+.sa-now .se-head .btn { background: none; }
+.sa-now .se-head .grow { min-width: 0; }
+.sa-now .se-head h2, .sa-song { overflow: hidden; margin: 0; font: 660 16px/1.2 var(--display); letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.sa-song { flex: 1 1 100px; min-width: 0; padding-left: 8px; }
+.sa-status { display: block; overflow: hidden; color: var(--text-3); font-size: 11.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.sa-status small { font-size: inherit; }
+/* Its width does not depend on the chord: nothing beside it may move while playing. */
+.sa-chord { display: flex; flex: 0 0 196px; flex-direction: column; min-width: 0; }
+.sa-performance .sa-chord { flex: 1 1 150px; padding-left: 8px; }
+.sa-chord small { display: flex; gap: 3px; min-width: 0; color: var(--text-2); font: 580 12px/1.25 var(--font); }
 .sa-chord small b { overflow: hidden; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .sa-chord small i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
-.sa-chord-line { display: flex; align-items: baseline; gap: 0 16px; min-width: 0; overflow-wrap: anywhere; }
-.sa-chord strong { max-width: 60%; font: 700 clamp(28px, 3.4vw, 36px)/1.2 var(--display); letter-spacing: -0.026em; }
-.sa-chord-line > span { flex: 1 1 0; color: #ffedea; font-size: 13.5px; font-weight: 540; }
-.sa-chord-line > span b { color: #fff; font: 660 20px/1.2 var(--display); letter-spacing: -0.015em; }
-/* A line of beats, wide enough to follow from the piano. */
-.sa-beats { display: flex; flex: 1 0 100%; order: 3; gap: 6px; }
-.sa-beats i { flex: 1; height: 7px; border-radius: 4px; background: #ffffff3d; }
-.sa-beats i:first-child { background: #ffffff66; }
-.sa-beats i[data-active="true"] { background: white; box-shadow: 0 0 12px #ffffff80; }
-.sa-now .sa-play { flex: none; min-width: 128px; min-height: 52px; padding: 0 22px; background: white; color: #7b1f26; font-size: 16.5px; }
-.sa-now .sa-play .icon { width: 19px; height: 19px; fill: currentColor; }
-.sa-now .sa-play:disabled { opacity: 0.65; }
-.sa-desk .sa-now .sa-play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-
+.sa-chord .sa-loop-cue { gap: 7px; }
+.sa-loop-cue i { overflow: hidden; flex: 0 1 auto; text-overflow: ellipsis; white-space: nowrap; }
+.sa-chord .sa-loop-cue b { flex: none; color: var(--text); }
+.sa-chord small .icon { width: 14px; height: 14px; flex: none; }
+.sa-chord-line { display: flex; align-items: baseline; gap: 9px; min-width: 0; white-space: nowrap; }
+.sa-chord strong { flex-shrink: 0.01; overflow: hidden; color: var(--play, #b0242c); font: 720 26px/1.12 var(--display); letter-spacing: -0.02em; text-overflow: ellipsis; }
+.sa-chord strong[data-long="true"] { font-size: 19px; line-height: 29px; }
+.sa-chord-line > span { flex: 0 20 auto; overflow: hidden; color: var(--text-3); font-size: 14px; text-overflow: ellipsis; }
+.sa-chord-line > span b { color: var(--text-2); font: 640 16px/1.2 var(--display); }
+.sa-beats { position: absolute; right: 16px; bottom: 0; left: 16px; display: flex; gap: 4px; pointer-events: none; }
+.sa-beats i { flex: 1; height: 3px; border-radius: 3px 3px 0 0; background: var(--line); }
+.sa-now[data-playing] .sa-beats i:first-child { background: color-mix(in srgb, var(--play, #b0242c) 34%, transparent); }
+.sa-now .sa-beats i[data-active="true"] { background: var(--play, #b0242c); }
+.sa-now .sa-play {
+  display: inline-flex; align-items: center; min-width: 104px; padding: 0 15px; border: 0; border-radius: 22px; background: #b0242c; color: #fff;
+  font: 640 15.5px var(--font); cursor: pointer;
+}
+.sa-now .sa-play .icon { width: 18px; height: 18px; fill: currentColor; }
+.sa-now .sa-play:disabled { opacity: 0.5; }
+.sa-rhythm > span { display: grid; min-width: 0; text-align: left; line-height: 1.15; }
+.sa-rhythm b { overflow: hidden; max-width: 118px; font-size: 14px; font-weight: 640; text-overflow: ellipsis; white-space: nowrap; }
+.sa-rhythm small { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sa-loudness > span { min-width: 38px; font-variant-numeric: tabular-nums; }
+.sa-save:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.sa-drawer-head .sa-save { min-height: 44px; }
+.sa-opening { color: var(--text-2); }
+.sa-now .sa-song-tools { display: flex; flex: none; align-items: center; gap: 4px; }
+.sa-song-tools .round { flex: none; width: 44px; height: 44px; background: none; }
+/* Nothing to undo, nothing to show. */
+.sa-now .sa-song-tools .round:disabled { display: none; }
+.sa-now .btn:is(.sa-dots, .sa-settings) { padding: 0; }
+.sa-dots .icon { stroke-width: 3.6; }
+.sa-now :is(.sa-backing, .sa-dots):first-child, .sa-performance .sa-now:not(:has(.sa-chord, .sa-song)) .sa-dots { margin-left: auto; }
+.sa-pop {
+  position: absolute; z-index: 2; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 6px; width: min(330px, 100%); padding: 10px;
+  border: 1px solid var(--line); border-radius: 20px; background: var(--surface-solid); box-shadow: var(--shadow-pop); animation: fade 0.14s ease-out;
+}
+/* An open menu is over everything, the mixer too. */
+.sa-transport:has(.sa-pop) { z-index: 58; }
+.sa-menu-volume { display: none; }
+.sa-pop .sv-size button { flex: 1; min-height: 44px; }
+.sa-pop .sg-walk { align-self: stretch; justify-content: space-between; border: 0; background: var(--surface-2); }
+.sa-pop .sg-walk .round { width: 44px; height: 44px; }
+.sa-pop .sr-check { min-height: 44px; padding: 0 12px; cursor: pointer; }
+.sa-pop .sr-check input { flex: none; accent-color: var(--accent); }
+.sa-option {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 12px; border: 0; border-radius: 14px; background: none; color: var(--text);
+  font: 600 15px/1.25 var(--font); text-align: left; cursor: pointer;
+}
+.sa-option span { flex: 1; min-width: 0; }
+.sa-option small { display: block; color: var(--text-2); font-size: 12.5px; font-weight: 500; }
+.sa-option .icon { flex: none; width: 19px; height: 19px; color: var(--text-2); }
+.sa-option[aria-pressed="true"] .icon { color: var(--accent); }
+@media (hover: hover) { .sa-option:hover { background: var(--surface-2); } }
+/* Names go first, then the chords get narrower, and on a phone it is two short rows. */
+@container transport (max-width: 1130px) {
+  .sa-now .sa-listening span, .sa-loudness > span { display: none; }
+  .sa-now .sa-song-tools .btn.small { gap: 0; width: 44px; padding: 0; font-size: 0; }
+}
+@container transport (max-width: 900px) {
+  .sa-chord { flex-basis: 116px; }
+  .sa-now .sa-play { min-width: 98px; padding: 0 12px; }
+  .sa-now .sa-hold span { display: none; }
+  .sa-now { gap: 4px; }
+}
+@container transport (max-width: 700px) {
+  .sa-now:has(.se-head) { flex-wrap: wrap; row-gap: 3px; }
+  .sa-now:has(.se-head) > :is(.sa-chord, .sa-play, .sa-listening, .sa-rhythm, .sa-settings) { order: 3; }
+  .sa-now:has(.se-head)::before { content: ""; order: 2; flex: 0 0 100%; height: 0; margin-top: -3px; }
+  .sa-now:has(.se-head) .sa-chord { padding-left: 9px; }
+  .sa-chord, .sa-performance .sa-chord { flex: 1 1 0; }
+  /* Which bars are being practised, and how fast, does not fit over the chord: it has its own line. */
+  .sa-now:has(.se-head) .sa-chord:has(.sa-loop-cue) { display: contents; }
+  .sa-chord:has(.sa-loop-cue) .sa-chord-line { order: 3; flex: 1 1 0; padding-left: 9px; }
+  .sa-chord .sa-loop-cue { order: 4; flex: 0 0 100%; padding: 0 9px 2px; }
+  .sa-rhythm > .icon, .sa-rhythm small { display: none; }
+  .sa-now .btn.sa-rhythm { padding: 0 10px; }
+  .sa-rhythm b { max-width: 74px; font-size: 13px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+@container transport (max-width: 460px) {
+  .sa-now .sa-play { min-width: 48px; width: 48px; padding: 0; }
+  .sa-now .sa-play span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sa-chord strong { font-size: 24px; }
+  /* In En directo the whole bar is one row: the volume waits in «⋯». */
+  .sa-performance .sa-rhythm > .icon { display: block; }
+  .sa-performance :is(.sa-rhythm b, .sa-loudness) { display: none; }
+  .sa-performance .sa-now .btn.sa-rhythm { padding: 0; }
+  .sa-performance .sa-menu-volume { display: block; }
+}
+@container transport (max-width: 345px) {
+  .sa-rhythm > .icon { display: block; }
+  .sa-rhythm b { display: none; }
+  .sa-now .btn.sa-rhythm { padding: 0; }
+}
 .sa-desk .sa-setup { gap: 6px; }
 .sa-setup-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
 .sa-transport-main { min-width: 0; max-width: 100%; }
@@ -212,11 +310,6 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
 .sa-live .sa-loop-open[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .sa-mark span { color: var(--text-2); font-size: 13.5px; font-weight: 570; font-variant-numeric: tabular-nums; }
 
-.sa-loop-cue {
-  display: flex; align-items: baseline; flex: 1 0 100%; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px;
-  font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums;
-}
-.sa-loop-cue b { white-space: nowrap; }
 .sa-loop { padding-top: 12px; border-top: 1px solid var(--line); }
 .sa-loop-row { display: flex; align-items: flex-end; gap: 8px; max-width: 640px; }
 .sa-loop-row label { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; color: var(--text-2); font-size: 13px; font-weight: 570; }
@@ -231,36 +324,21 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--text);
   border-radius: 24px; padding: 0 4px; background: var(--surface-2);
 }
-.sa-now .sa-monitor { flex: 0 0 clamp(292px, 32vw, 410px); color: white; background: #4a101d55; }
 .sa-monitor button {
   flex: none; display: inline-flex; align-items: center; justify-content: center; background: none;
   border: none; border-radius: 22px; color: inherit; padding: 0; min-width: 36px; height: 44px; font: 520 22px var(--font);
 }
-.sa-monitor button:active { background: #ffffff24; }
+.sa-monitor button:active { background: var(--surface-3); }
 .sa-monitor .sa-percent { min-width: 69px; gap: 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sa-percent .icon { width: 13px; height: 13px; }
-.sa-now .sa-monitor[data-boost] .sa-percent { color: #ffe4a8; font-weight: 700; }
+.sa-monitor[data-boost] .sa-percent { color: var(--warn); font-weight: 700; }
 .sa-monitor input[type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); }
-.sa-now .sa-monitor input[type="range"] { --tone: white; --surface-3: #ffffff42; }
-.sa-desk .sa-now .sa-monitor :focus-visible { outline: 2px solid white; }
-@container transport (max-width: 710px) {
-  .sa-now .sa-monitor { order: 2; flex: 1 1 100%; }
-}
-.sa-performance { --stand: #b0242c; --play: #b0242c; min-height: 0; gap: 8px; }
-.sa-stage-tools, .sa-quick { display: flex; align-items: center; gap: 10px; }
-.sa-stage-tools small { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.sa-stage-tools .btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
-.sa-stage-tools { flex-wrap: wrap; gap: 6px; }
-.sa-stage-tools small { white-space: nowrap; }
-.sa-stage-tools .btn { padding-inline: 10px; min-width: 44px; }
-.sa-chord small .icon { color: inherit; width: 16px; height: 16px; flex: none; }
-@container toolbar (max-width: 670px) {
-  .sa-stage-tools .sa-hold span { display: none; }
-  .sa-stage-tools .btn.sa-hold { justify-content: center; }
-}
-.sa-quick { padding: 0 4px; justify-content: space-between; }
-.sa-quick .sr-check { min-height: 44px; cursor: pointer; gap: 7px; }
-.sa-quick .sr-check input { flex: none; accent-color: var(--accent); }
+.sa-performance { --stand: #b0242c; --play: var(--sq-red); }
+.sa-quick { display: flex; align-items: center; gap: 8px; }
+.sa-switches { gap: 2px; }
+.sa-switches .sr-check { min-height: 44px; cursor: pointer; }
+.sa-switches .sr-check input { flex: none; accent-color: var(--accent); }
+.sa-quick .btn.small { min-height: 44px; }
 .sa-quick .btn.sa-browse {
   flex: 1; min-width: 0; min-height: 44px; padding: 0 11px; gap: 7px; color: var(--accent); background: var(--accent-soft);
 }
@@ -337,10 +415,7 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sa-quick .btn.sa-browse .icon:first-child { display: none; }
 }
 .sv-song .sa-performance { margin: 0 12px 10px 0; }
-.sv-song .sa-performance .sa-transport { position: static; flex: none; }
-.sa-performance .sa-score { flex: 1; height: auto; }
-.sa-performance .sa-sheet-bar > strong { padding-inline: 8px; font-size: 14px; }
-.sl-now .sa-performance:not([data-wide]) { height: max(540px, 74dvh); }
+.sl-now .sa-performance:not([data-wide]) { flex: none; height: max(480px, 74dvh); }
 /* On a short landscape screen the stage header and song controls used to
    consume the entire stand. Keep room for the line the player is following. */
 @media (min-width: 740px) and (max-height: 530px) {
@@ -355,25 +430,10 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sv-stage .sv-title h2 b { margin-right: 6px; }
   .sv-stage .sv-title .se-tools { flex: none; }
   .sv-stage .sv-song .sa-performance { margin: 0 4px 0 0; gap: 4px; }
-  .sv-stage .sa-now { padding: 6px 10px; row-gap: 5px; }
-  .sv-stage .sa-sheet-bar { padding-block: 3px; }
+  .sv-stage .sa-now { min-height: 50px; padding-block: 2px; }
   .sv-stage .sa-score .sv-paper { padding-block: 4px; }
 }
-.sa-mix-open, .sa-grab, .sa-mix-foot, .sa-grab button { display: flex; align-items: center; gap: 8px; }
-.sa-mix-open {
-  justify-content: center; min-height: 46px; min-width: 44px; padding: 0 12px; font: 620 14px var(--font); color: white;
-  background: #ffffff10; border: 1px solid #ffffff70; border-radius: 14px; cursor: pointer;
-}
-.sa-mix-open[aria-expanded="true"] { color: #7b1f26; background: white; }
-.sa-mix-open:disabled { opacity: 0.6; }
-.sa-now .sa-mix-open .icon { width: 20px; height: 20px; }
-@container transport (max-width: 830px) {
-  .sa-desk .sa-now { column-gap: 9px; }
-  .sa-mix-open { padding: 0 9px; }
-}
-@container transport (max-width: 725px) {
-  .sa-mix-open span { display: none; }
-}
+.sa-grab, .sa-mix-foot, .sa-grab button { display: flex; align-items: center; gap: 8px; }
 .sa-floating {
   position: fixed; z-index: 57; display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px;
   width: min(364px, calc(100vw - 16px)); max-height: min(var(--room, 100dvh), 100dvh - 16px); overflow: auto; overscroll-behavior: contain;
@@ -396,6 +456,7 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   flex: 1; min-width: 0; min-height: 44px; padding: 0; background: none; border: none; color: var(--text);
   font: 650 16px var(--font); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
+.sa-grab .round { justify-content: center; }
 .sa-grab button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sa-grab button:active { cursor: grabbing; }
 .sa-floating .sa-mix { display: flex; flex-direction: column; padding: 0; border: 0; box-shadow: none; background: none; }
@@ -561,7 +622,6 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sa-editors > .card.card { flex: none; width: 100%; }
 }
 @media (max-width: 760px) {
-  .sa-transport { top: calc(8px + env(safe-area-inset-top)); }
   .sa-controls .card :is(button, input, select, summary) { scroll-margin-block: calc(168px + env(safe-area-inset-top)) calc(96px + env(safe-area-inset-bottom)); }
 }
 @media (max-height: 479px) { .sa-controls .card :is(button, input, select, summary) { scroll-margin-top: 12px; } }
@@ -573,20 +633,6 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .song-editor .se-bar { flex-wrap: wrap; gap: 6px; }
   .song-editor .se-bar .choice { max-width: 100%; }
   .song-editor .se-bar .choice-pill, .sa-transport-main .choice-pill { padding: 7px 10px; font-size: 13px; }
-  .sa-rehearsal .se-head { gap: 4px; }
-  .sa-rehearsal .se-head .round { width: 34px; height: 34px; flex: none; }
-  .sa-rehearsal .se-head h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
-  .sa-rehearsal .se-head small { display: block; font-size: 11px; line-height: 1.25; }
-  .sa-desk .sa-now { gap: 8px 10px; padding: 10px 12px 11px; border-radius: 18px; }
-  .sa-chord small { font-size: 13px; }
-  .sa-chord-line { flex-direction: column; }
-  .sa-chord-line > span { flex: none; min-height: 21px; font-size: 13px; }
-  .sa-chord-line > span b { font-size: 17px; }
-  .sa-chord strong { max-width: 100%; line-height: 34px; }
-  .sa-chord strong[data-long="true"] { font-size: 22px; }
-  .sa-now .sa-play { min-width: 104px; min-height: 48px; padding: 0 14px; font-size: 15.5px; }
-  .sa-beats { gap: 5px; }
-  .sa-beats i { height: 6px; }
 }
 @container controls (max-width: 620px) {
   .sa-tempo { flex-wrap: wrap; }
@@ -600,7 +646,6 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sa-loop-row .sa-loop-speed { flex: 1.4; }
   .sa-loop-row .btn.small { width: 44px; padding: 0; justify-content: center; }
   .sa-loop-row .btn span { display: none; }
-  .sa-loop-cue { font-size: 13px; }
   .sa-mark { gap: 6px; }
   .sa-mark span { flex: 1 0 100%; font-size: 13px; line-height: 18px; }
   .sa-mark .btn.small { padding: 0 9px; font-size: 13px; }
@@ -619,9 +664,6 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
 }
 @media (max-width: 380px) {
   .se-bar .choice-pill .icon { display: none; }
-  .sa-loop-cue { font-size: 12px; }
-  .sa-chord strong { font-size: 25px; }
-  .sa-now .sa-play { min-width: 92px; padding: 0 10px; font-size: 15px; }
 }
 @container controls (max-width: 380px) {
   .sa-live .btn.small { padding: 0 8px; font-size: 13px; }

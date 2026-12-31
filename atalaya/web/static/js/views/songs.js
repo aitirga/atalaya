@@ -266,14 +266,15 @@ const FILTERS = [
 
 // The list as it was left to open a song: going over them one by one, each comes back to where it was. `ids` are the
 // songs that were in sight and `name` what they are, to go from one to the next without coming back (Walk).
-const shelf = { search: "", filter: "all", byName: false, folded: [], top: null, last: null, ids: [], name: "" };
+const shelf = { search: "", filter: "all", byName: false, folded: [], top: null, last: null, ids: [], songs: [], name: "" };
 const useShelf = (name) => {
   const [value, setValue] = useState(shelf[name]);
   return [value, (next) => { shelf[name] = next; setValue(next); }];
 };
 
 /** From a song to the one before or after it in the list it was opened from. */
-function Walk({ id, songs }) {
+export function Walk({ id }) {
+  const { songs } = shelf;
   const ids = shelf.ids.filter((one) => songs.some((song) => song.id === one && !song.pending));
   const at = ids.indexOf(id);
   if (at < 0 || ids.length < 2) return null;
@@ -466,7 +467,8 @@ export function Songbook() {
       home=${back}
     />`;
   shelf.last = song?.id || shelf.last;
-  if (editor && !singing) return html`<div class="sg-one"><${Walk} id=${song.id} songs=${data.songs} /><${Before} song=${song} at=${data.before?.[song.id]} act=${act} />${editor}</div>`;
+  shelf.songs = data.songs;
+  if (editor && !singing) return html`<div class="sg-one"><${Before} song=${song} at=${data.before?.[song.id]} act=${act} />${editor}</div>`;
   const tab = singing ? "directo" : TABS.some((item) => item.value === sub) ? sub : "";
   return html`<div class="songs">
     <div class="sg-head">

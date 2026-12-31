@@ -582,6 +582,30 @@ test("a practice loop counts in at its starting tempo, wraps only the selected b
   assert.deepEqual(plan, saved);
 });
 
+test("a song that begins before the beat lets the piano in first, with or without a count", async (t) => {
+  const plan = { ...band(PATTERNS.find((one) => one.meter === "3/4")), bpm: 120, pickup: 2 };
+  const audio = fakeAudio(t);
+  for (const countIn of [false, true]) {
+    audio.scheduled.length = 0;
+    const from = audio.currentTime;
+    let cursor;
+    const player = playBand({ read: () => plan, startId: plan.parts[0].id, countIn, volume: 1, position: (p) => { cursor = p; }, done: assert.fail, failed: assert.fail });
+    await new Promise(setImmediate);
+    const bar = Math.max(...audio.scheduled); // two eighths at 120 are half a second, and a bar of three beats one and a half
+    assert.ok(Math.abs(bar - from - 0.06 - (countIn ? 1.5 : 0.5)) < 1e-6, `${bar}`);
+    audio.currentTime = from + 0.1;
+    audio.tick();
+    assert.deepEqual([cursor.count, cursor.upbeat], [true, !countIn]);
+    audio.currentTime = bar - 0.3;
+    audio.tick();
+    assert.equal(cursor.upbeat, true);
+    audio.currentTime = bar + 0.05;
+    audio.tick();
+    assert.equal(cursor.count, false);
+    player.close();
+  }
+});
+
 test("transport schedules by audio time, changes gain live, advances once and stops at the last bar", async (t) => {
   const plan = band();
   plan.bpm = 120;
