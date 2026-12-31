@@ -22,7 +22,7 @@ export function Parts({ plan, total, selected, cursor, select, add, canAdd }) {
       ${plan.parts.map((part, i) => html`<button type="button" key=${part.id} data-kind=${part.kind}
         style=${{ "--bars": part.bars.length, "--share": part.bars.length / longest, "--at": cursor?.section === i && !cursor.count ? cursor.bar + 1 : 0 }}
         aria-pressed=${String(selected === part.id)} aria-current=${cursor?.section === i ? "step" : null} onClick=${() => select(part.id)}>
-        <span class="sa-part-name"><span>${String(i + 1).padStart(2, "0")}</span><b>${part.name}</b></span>
+        <span class="sa-part-name"><span>${String(i + 1).padStart(2, "0")}</span><b title=${part.name}>${part.name}</b></span>
         <span class="sa-part-info"><small>${countOf(part.bars.length)}</small>
           <span class="sa-mini" aria-hidden="true">${part.on.map((on, n) => html`<i data-track=${n} data-on=${String(on)}></i>`)}</span></span>
         <span class="sa-length" aria-hidden="true"></span>

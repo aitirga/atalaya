@@ -81,7 +81,6 @@
 .sa-desk .sa-setup { gap: 6px; }
 .sa-setup-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
 .sa-transport-main { min-width: 0; max-width: 100%; }
-.sa-transport-main .choice { max-width: 100%; }
 .sa-volume, .sa-tempo-value, .sa-tempo-actions, .sa-tempo { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sa-tempo { flex: 1 1 500px; }
 .sa-tempo select:not([type]) { flex: none; font-weight: 640; }
@@ -267,7 +266,7 @@
   .song-editor .se-bar .choice-pill, .sa-transport-main .choice-pill { padding: 7px 10px; font-size: 13px; }
   .sa-rehearsal .se-head { gap: 4px; }
   .sa-rehearsal .se-head .round { width: 34px; height: 34px; flex: none; }
-  .sa-rehearsal .se-head h2 { font-size: 16px; }
+  .sa-rehearsal .se-head h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
   .sa-rehearsal .se-head small { display: block; font-size: 11px; line-height: 1.25; }
   .sa-desk .sa-now { gap: 8px 10px; padding: 10px 12px 11px; border-radius: 18px; }
   .sa-chord small { font-size: 13px; }
@@ -313,6 +312,7 @@
   .sa-strip .sa-grid-toggle { width: 54px; }
   .sa-bars { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sa-part-info { gap: 4px; }
+  .sa-sequence b { font-size: 13px; }
   .sa-part-info small { font-size: 11.5px; white-space: nowrap; }
 }
 
