@@ -2,7 +2,7 @@
 // No external samples or recordings. Harmony comes only from the chord symbols in this edition.
 import { notesOf } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
-import { barCount, pulses } from "./songs-arrangement.js";
+import { barCount, practiceFor, pulses } from "./songs-arrangement.js";
 import { RATE, renderBar, retirePlayback } from "./songs-rhythm.js";
 
 const SIZE = 4096;
@@ -130,7 +130,12 @@ export async function exportBand(plan, progress = () => {}, signal) {
 // A bar uses the Web Audio clock. The timer only fills the next buffer in advance and displays
 // the current beat. Volume/mute change even within the current bar. Other pattern edits enter
 // at the next unscheduled bar. Structural edits and tempo changes stop the transport first.
-export function playBand({ read, startId, loop, countIn, volume, sink = "", position, done, failed }) {
+export function playBand({ read, startId, loop, practice, countIn, volume, sink = "", position, done, failed }) {
+  const initial = read();
+  let section = initial.parts.findIndex((part) => part.id === startId);
+  if (section < 0) throw new RangeError("Parte de ensayo");
+  const span = loop ? practiceFor(initial.parts[section], initial.bpm, practice) : null;
+  let bar = span?.first ?? 0, number = 0;
   const session = globalThis.navigator?.audioSession;
   const previous = session?.type;
   const context = new AudioContext();
@@ -177,7 +182,6 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
     cache.set(key, entry);
     return entry;
   };
-  let section = read().parts.findIndex((part) => part.id === startId), bar = 0, number = 0;
   const close = () => {
     if (closed) return;
     closed = true;
@@ -201,17 +205,21 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
   const queue = () => {
     const plan = read();
     const part = plan.parts[section];
-    const { buffers, seconds } = sounds(plan, part, bar);
+    // The next loop can be queued before the previous one finishes. Keep
+    // the tempo with the sounding bar rather than advancing the UI early.
+    const lap = span ? Math.floor(number / (span.last - span.first + 1)) + 1 : 1;
+    const bpm = span ? Math.min(plan.bpm, span.initial + (lap - 1) * span.step) : plan.bpm;
+    const { buffers, seconds } = sounds(bpm === plan.bpm ? plan : { ...plan, bpm }, part, bar);
     // A heavily throttled tab may have missed a bar. Resume in order instead of stacking old bars.
     nextAt = Math.max(nextAt, context.currentTime + 0.005);
     const gains = buffers.map((audio, i) => source(audio, gainOf(part, i), nextAt));
     // Keep the harmony we actually scheduled, even if a bar is edited while sounding.
-    pending.push({ at: nextAt, seconds, section, bar, number, gains, chords: part.bars[bar] });
+    pending.push({ at: nextAt, seconds, section, bar, number, lap, bpm, gains, chords: part.bars[bar] });
     nextAt += seconds;
     number++;
-    if (++bar === part.bars.length) {
-      bar = 0;
-      if (!loop) section++;
+    if (++bar === (span ? span.last + 1 : part.bars.length)) {
+      bar = span?.first ?? 0;
+      if (!span) section++;
     }
   };
   const tick = () => {
@@ -232,7 +240,7 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
       const key = `${now.number}/${count}/${beat}/${chord}/${pending.length}`;
       if (key === lastBeat) return;
       lastBeat = key;
-      position({ section: now.section, bar: now.bar, number: now.number, count, beat,
+      position({ section: now.section, bar: now.bar, number: now.number, lap: now.lap, bpm: now.bpm, count, beat,
         chord, chords: now.chords, queued: pending[1]?.chords });
     } catch { fail("audio"); }
   };
@@ -247,7 +255,7 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
       } else await awake;
       if (closed) return;
       const plan = read();
-      const count = countIn && renderBar(drums(plan.meter, plan.parts[section]), plan.bpm, true);
+      const count = countIn && renderBar(drums(plan.meter, plan.parts[section]), span?.initial ?? plan.bpm, true);
       start = context.currentTime + 0.06;
       nextAt = start;
       if (count) {

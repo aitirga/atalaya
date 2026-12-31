@@ -17,6 +17,19 @@ export const barCount = (plan) => plan.parts.reduce((sum, part) => sum + part.ba
 export const patternFor = (meter) => PATTERNS.find((one) => one.meter === meter);
 export const pulses = (meter) => patternFor(meter).rows[0].length / division({ meter });
 export const duration = (plan) => barCount(plan) * pulses(plan.meter) * 60 / plan.bpm;
+
+// Local practice settings never enter the saved arrangement or the WAV.
+// Both endpoints are inclusive indices into the original part.
+export function practiceFor(part, bpm, { first, last, initial, step } = {}) {
+  const end = part.bars.length - 1;
+  first = Number.isInteger(first) ? Math.min(end, Math.max(0, first)) : 0;
+  last = Number.isInteger(last) ? Math.max(first, Math.min(last, end)) : end;
+  if (bpm === MIN_BPM || ![2, 4, 6, 8].includes(step)) step = 0;
+  const start = Number.isInteger(initial) ? initial : Math.round(bpm * 0.8);
+  initial = step ? Math.max(MIN_BPM, Math.min(bpm - 1, start)) : bpm;
+  return { first, last, initial, step, partial: first !== 0 || last !== end };
+}
+
 const id = () => Math.random().toString(36).slice(2, 12);
 export const cleanName = (name) => name.normalize("NFC").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ud800-\uffff]/g, " ").trim().replace(/\s+/g, " ").slice(0, 48).trimEnd();
 

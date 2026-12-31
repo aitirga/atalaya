@@ -267,6 +267,95 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
 
 
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 320), ("webkit", 390)])
+async def test_practice_range_tempo_and_wav_are_independent(house, tmp_path, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 740}, is_mobile=True, has_touch=True, service_workers="block"
+        )
+        page.set_default_timeout(7000)
+        await page.add_init_script(STUDIO + KEYBOARD)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            for label, value in [
+                ("Compases de la parte", "4"),
+                ("Acordes del compás 2", "C/E"),
+                ("Acordes del compás 3", "C/G"),
+            ]:
+                field = page.get_by_label(label, exact=True)
+                await field.fill(value)
+                await field.press("Enter")
+            await page.get_by_label("Compás del arreglo").select_option("6/8")
+            await button("Doble de tempo").click()
+            await button("Guardar").click()
+            await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
+            saved = house.store.rehearsal(house.song["id"])
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await button("Ajustar bucle").click()
+            first = page.get_by_label("Primer compás del bucle")
+            last = page.get_by_label("Último compás del bucle")
+            await first.select_option("1")
+            await last.select_option("2")
+            await page.get_by_label("Subir el tempo en cada vuelta").check()
+            speed = page.get_by_label("Tempo inicial en BPM")
+            await expect(speed).to_have_value("160")
+            await speed.fill("194")
+            cue = page.locator(".sa-loop-cue")
+            await expect(cue).to_contain_text("Compases 2–3")
+            await expect(cue.locator("b")).to_have_text("194 → 200 BPM")
+            await expect(page.locator(".sa-bars [data-loop]")).to_have_count(2)
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("C/E")
+            await expect(page.locator(".sa-chord-line b")).to_have_text("C/G")
+            await expect(button("Guardar")).to_be_disabled()
+            assert await page.evaluate(
+                """() => document.documentElement.scrollWidth <= innerWidth &&
+                    [...document.querySelectorAll('.sa-loop-row, .sa-loop-cue, .sa-live, .sa-loop label')]
+                    .every(el => el.scrollWidth <= el.clientWidth + 1)"""
+            )
+            await button("Tocar").click()
+            await expect(first).to_be_disabled()
+            await expect(page.locator(".sa-chord-line b")).to_have_text("C/E")
+            await expect(cue).to_contain_text("Vuelta 2")
+            await expect(cue.locator("b")).to_have_text("198 → 200 BPM")
+            await expect(cue).to_contain_text("Vuelta 3")
+            await expect(cue.locator("b")).to_have_text("200 BPM")
+            await expect(page.locator(".sa-mark button")).to_have_count(0)
+            await button("Parar").click()
+            await expect(cue.locator("b")).to_have_text("194 → 200 BPM")
+            async with page.expect_download() as downloading:
+                await button("WAV").click()
+            target = tmp_path / "practice.wav"
+            await (await downloading.value).save_as(target)
+            with wave.open(str(target), "rb") as wav:
+                assert wav.getnframes() == 4 * round(wav.getframerate() * 120 / 200)
+            await page.get_by_role("radio", name="Canción", exact=True).click()
+            await expect(cue).to_have_count(0)
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("C")
+            await page.get_by_role("radio", name="En bucle", exact=True).click()
+            await first.select_option("3")
+            await expect(last).to_have_value("3")
+            await last.select_option("1")
+            await expect(first).to_have_value("1")
+            await expect(cue).to_contain_text("Compás 2")
+            await expect(page.locator(".sa-chord-line b")).to_have_text("C/E")
+            await button("Restablecer bucle").click()
+            await expect(cue).to_have_count(0)
+            await expect(first).to_have_value("0")
+            await expect(last).to_have_value("3")
+            await expect(button("Guardar")).to_be_disabled()
+            assert house.store.rehearsal(house.song["id"]) == saved
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 320), ("webkit", 390)])
 async def test_mobile_chord_display_and_comparison(house, engine, width):
     async with async_playwright() as pw:
         browser = await getattr(pw, engine).launch()

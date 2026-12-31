@@ -92,12 +92,25 @@
 /* Its height is kept, so the bar being played does not push the page up and down. */
 .sa-live { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .sa-live > * { flex: 1; min-width: 0; }
-.sa-live .sa-midi-open { flex: none; }
+.sa-live .sa-midi-open, .sa-live .sa-loop-open { flex: none; }
+.sa-live .sa-loop-open[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 .sa-mark span { color: var(--text-2); font-size: 13.5px; font-weight: 570; font-variant-numeric: tabular-nums; }
 
+.sa-loop-cue {
+  display: flex; align-items: baseline; flex: 1 0 100%; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px;
+  font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums;
+}
+.sa-loop-cue b { white-space: nowrap; }
+.sa-loop { padding-top: 12px; border-top: 1px solid var(--line); }
+.sa-loop-row { display: flex; align-items: flex-end; gap: 8px; max-width: 640px; }
+.sa-loop-row label { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; color: var(--text-2); font-size: 13px; font-weight: 570; }
+.sa-loop-row .sa-loop-speed { flex: 2; font-variant-numeric: tabular-nums; }
+.sa-loop-row input[type="range"] { flex: none; }
+.sa-loop-row .btn.small { min-height: 44px; }
+.sa-loop .sg-note { margin: 6px 0 0; }
 .sa-listen-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 28px; }
-.sa-listen-row .sr-check { min-height: 44px; cursor: pointer; }
-.sa-listen-row .sr-check input { width: 21px; height: 21px; accent-color: var(--accent); }
+.sa-listen-row .sr-check, .sa-loop .sr-check { min-height: 44px; cursor: pointer; }
+.sa-listen-row .sr-check input, .sa-loop .sr-check input { flex: none; width: 21px; height: 21px; accent-color: var(--accent); }
 .sa-volume { flex: 1 1 280px; max-width: 460px; gap: 10px; font-size: 14px; font-weight: 550; }
 .sa-volume .icon { flex: none; width: 18px; height: 18px; color: var(--text-2); }
 .sa-listen details { padding-top: 6px; border-top: 1px solid var(--line); }
@@ -173,6 +186,8 @@
 .sa-voicing { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; pointer-events: none; }
 .sa-voicing b { font-weight: inherit; overflow-wrap: anywhere; }
 .sa-bars input:focus + .sa-voicing { visibility: hidden; }
+.sa-bars label[data-loop] input:not([type]) { border-color: var(--accent); background: var(--accent-soft); }
+.sa-bars label[data-loop] > span:first-child { color: var(--accent); }
 .sa-bars label[data-playing="true"] input:not([type]) { border-color: var(--play); background: color-mix(in srgb, var(--play) 10%, transparent); box-shadow: inset 0 0 0 1px var(--play); }
 .sa-bars label[data-playing="true"] > span:first-child, .sa-voicing b[data-current="true"] { color: var(--play); }
 .sa-voicing b[data-current="true"]:not(:only-child) { text-decoration: underline 2px; text-underline-offset: 3px; }
@@ -253,7 +268,7 @@
 }
 @media (max-width: 760px) {
   .sa-transport { top: calc(8px + env(safe-area-inset-top)); }
-  .sa-desk .card :is(button, input, select, summary) { scroll-margin-block: calc(132px + env(safe-area-inset-top)) calc(96px + env(safe-area-inset-bottom)); }
+  .sa-desk .card :is(button, input, select, summary) { scroll-margin-block: calc(168px + env(safe-area-inset-top)) calc(96px + env(safe-area-inset-bottom)); }
 }
 @media (max-height: 479px) { .sa-desk .card :is(button, input, select, summary) { scroll-margin-top: 12px; } }
 @media (pointer: coarse) {
@@ -282,7 +297,14 @@
   .sa-tempo-value { flex: 1 1 150px; }
   .sa-tempo-actions { flex: 1 0 100%; }
   .sa-tempo-actions .btn.small { flex: 1 1 auto; gap: 5px; padding: 0 8px; }
-  .sa-live[data-playing="true"] { align-items: flex-start; min-height: 70px; }
+  .sa-live { flex-wrap: wrap; }
+  .sa-live p.sg-note { flex: 1 0 100%; }
+  .sa-live .sa-midi-open, .sa-live .sa-loop-open { flex: 1 1 auto; justify-content: center; }
+  .sa-live[data-playing="true"] { align-items: flex-start; min-height: 80px; }
+  .sa-loop-row .sa-loop-speed { flex: 1.4; }
+  .sa-loop-row .btn.small { width: 44px; padding: 0; justify-content: center; }
+  .sa-loop-row .btn span { display: none; }
+  .sa-loop-cue { font-size: 13px; }
   .sa-mark { gap: 6px; }
   .sa-mark span { flex: 1 0 100%; font-size: 13px; line-height: 18px; }
   .sa-mark .btn.small { padding: 0 9px; font-size: 13px; }
@@ -301,6 +323,8 @@
   .sa-volume { flex-basis: 100%; }
 }
 @media (max-width: 380px) {
+  .sa-live .btn.small { padding: 0 8px; font-size: 13px; }
+  .sa-loop-cue { font-size: 12px; }
   .se-bar .choice-pill .icon, .sa-transport-main .choice-pill .icon, .sa-tempo-actions .btn.small .icon, .sa-strip .sa-grid-toggle .icon, .sa-order .btn.small .icon { display: none; }
   .sa-desk .sa-transport-main .choice-pill { padding: 7px; }
   .sa-chord strong { font-size: 25px; }

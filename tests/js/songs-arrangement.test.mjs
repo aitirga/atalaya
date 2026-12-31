@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   MAX_BARS, MAX_PARTS, PART_BARS, TRACKS, barCount, brief, changeMeter, cleanName, copyPart, duration,
-  fromSheet, localChoices, newPart, parseBar, proposal, pulses, resizeBars, samePlan, splitPart, validPlan,
+  fromSheet, localChoices, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, splitPart, validPlan,
 } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { audible, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
@@ -192,6 +192,47 @@ function fakeAudio(t, route = async () => {}) {
   return audio;
 }
 
+test("practice is bounded by the selected part and the tempo of the arrangement", () => {
+  const part = { bars: [[], [], []] };
+  assert.deepEqual(practiceFor(part, 100), { first: 0, last: 2, initial: 100, step: 0, partial: false });
+  assert.deepEqual(practiceFor(part, 100, { first: 1, step: 4 }), { first: 1, last: 2, initial: 80, step: 4, partial: true });
+  assert.deepEqual(practiceFor(part, 48, { first: 4, last: 0, step: 8 }), { first: 2, last: 2, initial: 45, step: 8, partial: true });
+  assert.deepEqual(practiceFor(part, 45, { initial: 60, step: 2 }), { first: 0, last: 2, initial: 45, step: 0, partial: false });
+  part.bars.length = 1;
+  assert.deepEqual(practiceFor(part, 64, { first: 1, last: 2, initial: 96, step: 6 }), { first: 0, last: 0, initial: 63, step: 6, partial: false });
+});
+
+test("a practice loop counts in at its starting tempo, wraps only the selected bars and caps each speed increase", async (t) => {
+  const plan = band(PATTERNS.find((one) => one.meter === "6/8"));
+  const part = plan.parts[0];
+  part.bars = [["C"], ["C/E"], ["C/G"], ["G"]];
+  plan.bpm = 126;
+  const saved = structuredClone(plan);
+  const audio = fakeAudio(t);
+  let cursor;
+  const player = playBand({ read: () => plan, startId: part.id, countIn: true, volume: 1, loop: true,
+    practice: { first: 1, last: 2, initial: 120, step: 4 },
+    position: (p) => { cursor = p; }, done: assert.fail, failed: assert.fail });
+  await new Promise(setImmediate);
+  assert.deepEqual([cursor.count, cursor.bpm, cursor.bar, cursor.chords], [true, 120, 1, ["C/E"]]);
+  assert.deepEqual(audio.scheduled, [0.06, ...Array(5).fill(1.06)]);
+  let start = 1.06;
+  for (const [lap, bpm] of [[1, 120], [2, 124], [3, 126], [4, 126]]) {
+    for (const bar of [1, 2]) {
+      audio.currentTime = start + 0.02;
+      audio.tick();
+      assert.deepEqual([cursor.count, cursor.lap, cursor.bpm, cursor.bar], [false, lap, bpm, bar]);
+      start += Math.round(RATE * 120 / bpm) / RATE;
+      audio.currentTime = start - 0.14;
+      audio.tick();
+      assert.deepEqual([cursor.lap, cursor.bpm, cursor.bar, cursor.queued], [lap, bpm, bar, part.bars[3 - bar]]);
+      assert.ok(Math.abs(audio.scheduled.at(-1) - start) < 1e-8);
+    }
+  }
+  player.close();
+  assert.deepEqual(plan, saved);
+});
+
 test("transport schedules by audio time, changes gain live, advances once and stops at the last bar", async (t) => {
   const plan = band();
   plan.bpm = 120;
@@ -201,7 +242,7 @@ test("transport schedules by audio time, changes gain live, advances once and st
   const audio = fakeAudio(t);
   const positions = [];
   let ended = 0;
-  const player = playBand({ read: () => plan, startId: part.id, countIn: true, volume: 0.5,
+  const player = playBand({ read: () => plan, startId: part.id, countIn: true, volume: 0.5, practice: { initial: 80, step: 4 },
     position: (p) => positions.push(p), done: () => ended++, failed: assert.fail });
   await new Promise(setImmediate);
   assert.deepEqual(audio.scheduled, [0.06, ...Array(5).fill(2.06)]);

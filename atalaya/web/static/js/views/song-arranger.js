@@ -48,7 +48,7 @@ function Field({ value, label, commit, max, numeric = false, disabled = false, p
     }} />`;
 }
 
-export function BarEditor({ part, index, length, maxBars, notation, cursor, patch, move, remove, duplicate, canDuplicate, groove, applyGroove }) {
+export function BarEditor({ part, index, length, maxBars, notation, loop, cursor, patch, move, remove, duplicate, canDuplicate, groove, applyGroove }) {
   const [sure, setSure] = useState(false);
   const resize = (count) => {
     if (!Number.isInteger(count) || count < 1 || count > maxBars) return toast(`Elige entre 1 y ${maxBars} compases.`);
@@ -87,7 +87,8 @@ export function BarEditor({ part, index, length, maxBars, notation, cursor, patc
         const names = bar.map((name) => showChord(name, notation));
         const text = names.join(" ");
         const playing = cursor?.bar === i && cursor.chords === bar;
-        return html`<label key=${i} data-playing=${String(playing)} data-size=${text.length > 17 ? "full" : text.length > 6 ? "wide" : "short"}>
+        return html`<label key=${i} data-loop=${loop?.partial && i >= loop.first && i <= loop.last ? "true" : null}
+          data-playing=${String(playing)} data-size=${text.length > 17 ? "full" : text.length > 6 ? "wide" : "short"}>
           <span>${i + 1}</span>
           <${Field} max=${116} label=${`Acordes del compás ${i + 1}`} placeholder="—" value=${text} commit=${(value) => write(value, i)} />
           <span class="sa-voicing" aria-hidden="true">${names.length ? names.map((name, j) =>
