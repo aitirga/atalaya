@@ -67,7 +67,7 @@ KNOCKS = (240, 60)
 # The songbook's page counts apart: a whole party opens it at once, from the one address of the house's Wi-Fi, and
 # each phone asks for some ten files. Its token cannot be guessed by trying.
 SINGERS = (2000, 60)
-SONGBOOK = ("/cancionero", "/api/songbook", "/static/songbook/", "/static/vendor/preact-htm.js")
+SONGBOOK = ("/cancionero", "/api/songbook", "/static/songbook/", "/static/vendor/preact-htm.js", "/cancionero/art/")
 
 # What a device without a key may fetch: the page that asks to be let in, the one a party's QR opens
 # (guests.py), the one of the songbook's QR (songs/, whose songs need the link's token), and nothing of the house.

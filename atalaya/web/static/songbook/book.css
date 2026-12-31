@@ -30,10 +30,14 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .bk-tools small { font-size: 14px; }
 .bk-tools big { font-size: 20px; }
 .bk-back { padding-left: 4px !important; }
-svg:not(.bk-tree) { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg:not(.bk-tree, .song-cover) { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 article h1 { display: flex; gap: 12px; margin: 14px 0 4px; }
 article h1 b { color: var(--red); }
 .bk-author { margin: 0; color: var(--text-2); font: italic 500 16px Lora, Georgia, serif; }
+.bk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.bk-head > div { min-width: 0; }
+.bk-head h1 { font-size: 27px; }
+.bk-head .song-cover { flex: none; width: 81px; height: 54px; margin-top: 16px; border-radius: 12px; object-fit: cover; }
 .bk-song { margin-top: 22px; }
 .bk-song .sb-sheet { font-size: var(--size); }
 .bk-next { display: flex; justify-content: space-between; gap: 12px; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -62,8 +66,9 @@ article h1 b { color: var(--red); }
 .bk-roll.on { background: var(--red); color: var(--bg); }
 
 /* ---- somebody leads ---- */
-.bk-song [data-section] { scroll-margin-top: 96px; }
 .bk-hint { margin: 0 0 14px; color: var(--text-2); font-size: 14.5px; text-align: center; text-wrap: balance; }
+/* What passes under the dock fades away, so that its words and the song's are never read together. */
+main:has(.bk-lead)::after { content: ""; position: fixed; z-index: 2; right: 0; bottom: 0; left: 0; height: calc(104px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 62%); pointer-events: none; }
 main:has(.bk-lead) { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
 .bk-lead { position: fixed; z-index: 3; bottom: calc(22px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 10px; max-width: min(calc(100vw - 32px), 460px); min-height: 54px; padding: 6px 8px 6px 18px; border: 1px solid var(--line); border-radius: 27px; background: var(--card); box-shadow: 0 6px 22px rgb(0 0 0 / 0.2); color: inherit; font: 500 15px/1.25 var(--font); text-align: left; translate: -50%; }
 main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px; left: 16px; translate: none; }
@@ -71,6 +76,10 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .bk-lead span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-lead strong { flex: none; margin-left: auto; padding: 10px 15px; border-radius: 20px; background: var(--red); color: var(--bg); font-weight: 640; }
 .bk-lead.on { min-height: 38px; padding: 0 16px 0 13px; color: var(--text-2); font-size: 14px; font-weight: 560; pointer-events: none; }
+.bk-lead.on span { white-space: nowrap; }
+.bk-lead.on b { color: var(--text); font-weight: 640; }
+.bk-lead.away { padding: 0; border: 0; background: none; box-shadow: none; pointer-events: auto; }
+.bk-lead.away button { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px 0 16px; border: 0; border-radius: 24px; background: var(--red); box-shadow: 0 6px 22px rgb(0 0 0 / 0.24); color: var(--bg); font-size: 16px; font-weight: 640; }
 .bk-lead i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: bk-live 2s ease-in-out infinite; }
 @keyframes bk-live { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .bk-lead i { animation: none; } }
@@ -83,6 +92,8 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .tv-snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tv-cover { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; height: 100%; overflow: hidden; }
 .tv-art { height: 100dvh; width: auto; max-width: 48vw; object-fit: cover; -webkit-mask: linear-gradient(90deg, #000 78%, transparent); mask: linear-gradient(90deg, #000 78%, transparent); }
+.tv-next { width: 46vw; height: 100dvh; animation: tv-in 0.8s ease-out; }
+.tv-next .song-cover { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-mask: linear-gradient(90deg, #000 70%, transparent); mask: linear-gradient(90deg, #000 70%, transparent); }
 .tv-title { grid-column: 2; position: relative; display: grid; gap: 1.4rem; padding: 5vh 6vw 5vh 4vw; }
 .tv-title:only-of-type { justify-self: start; }
 .tv-title h1 { margin: 0; font-size: clamp(40px, 11vh, 8.4vw); line-height: 1; }
@@ -98,6 +109,7 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .tv-song { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 2vh; height: 100%; padding: 3vh 3.4vw 2.6vh; animation: tv-in 0.5s ease-out; }
 @keyframes tv-in { from { opacity: 0; translate: 0 1.5vh; } }
 .tv-song header { display: flex; align-items: center; gap: 1.2rem; color: var(--text-2); }
+.tv-song header .song-cover { flex: none; width: 13.5vh; height: 9vh; border-radius: 1.2vh; object-fit: cover; }
 .tv-song header h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 4.4vh; text-overflow: ellipsis; white-space: nowrap; }
 .tv-song header > b { color: var(--red); font: 700 4.4vh Lora, Georgia, serif; }
 .tv-fit { min-width: 0; min-height: 0; overflow: hidden; column-gap: 2.8vw; column-fill: auto; }
@@ -125,21 +137,47 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .bk-wishes button svg { width: 18px; height: 18px; }
 .bk-search input { scroll-margin-top: 20px; }
 
+/* ---- the list, while somebody leads ---- */
+.bk-mast { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.bk-mast img { flex: none; width: 60px; height: 60px; border-radius: 50%; object-fit: cover; object-position: 50% 42%; }
+.bk-mast h1, .bk-mast p { margin: 0; }
+.bk-mast h1 { font-size: 26px; }
+.bk-mast p { color: var(--text-2); font: italic 500 16px Lora, Georgia, serif; }
+.bk-coming { margin-bottom: 26px; }
+.bk-coming button { display: grid; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 22px; background: var(--card); overflow: hidden; text-align: left; }
+.bk-coming button:disabled { cursor: default; }
+.bk-coming .song-cover { width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; }
+.bk-coming svg.song-cover { aspect-ratio: 4 / 1; }
+.bk-coming span { display: grid; gap: 1px; padding: 12px 18px 15px; }
+.bk-coming small { color: var(--red); font-size: 14px; font-weight: 660; }
+.bk-coming b { font: 700 23px/1.2 Lora, Georgia, serif; overflow-wrap: anywhere; }
+.bk-coming em { color: var(--text-2); font: italic 500 15px Lora, Georgia, serif; }
+.bk-coming p { margin: 9px 6px 0; color: var(--text-2); font-size: 14.5px; }
+
+@media (min-width: 640px) {
+  .bk-coming button { grid-template-columns: 260px 1fr; align-items: center; }
+  .bk-coming .song-cover, .bk-coming svg.song-cover { height: 100%; aspect-ratio: 3 / 2; }
+  .bk-coming span { padding: 18px 26px; }
+  .bk-coming b { font-size: 27px; }
+}
+
 /* ---- the songs, as cards ---- */
 mark { border-radius: 4px; background: color-mix(in srgb, var(--red) 22%, transparent); color: inherit; }
 .bk-search { display: flex; align-items: center; gap: 10px; height: 50px; margin-bottom: 14px; padding: 0 18px; border: 1px solid var(--line); border-radius: 25px; background: var(--card); color: var(--text-3); }
 .bk-search:focus-within { border-color: var(--red); }
 .bk-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font: 16px var(--font); }
-.bk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .bk-cards li { position: relative; display: grid; border: 1px solid var(--line); border-radius: 20px; background: var(--card); overflow: hidden; }
-.bk-pick { display: grid; align-content: start; gap: 4px; min-height: 124px; padding: 13px 15px 14px; border: 0; background: none; text-align: left; }
+.bk-pick { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 0 15px 14px; border: 0; background: none; text-align: left; }
 .bk-pick:active { background: var(--line); }
-.bk-pick b { height: 26px; color: var(--red); font: 700 19px/26px Lora, Georgia, serif; }
+.bk-pick .song-cover { width: calc(100% + 30px); height: auto; aspect-ratio: 16 / 9; margin: 0 -15px 7px; object-fit: cover; }
+.bk-pick b { position: absolute; top: 9px; left: 9px; min-width: 30px; padding: 0 9px; border-radius: 15px; background: var(--card); color: var(--red); font: 700 17px/30px Lora, Georgia, serif; text-align: center; }
 .bk-pick span { font: 640 17.5px/1.22 Lora, Georgia, serif; overflow-wrap: anywhere; }
 .bk-pick small { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: 13.5px; line-height: 1.32; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .bk-pick i { display: inline-flex; align-items: center; align-self: end; gap: 5px; margin-top: 4px; color: var(--red); font: 640 14.5px var(--font); }
 .bk-pick i svg { width: 17px; height: 17px; stroke-width: 2.6; }
-.bk-heart { position: absolute; top: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 52px; height: 50px; padding: 0 14px; border: 0; background: none; color: var(--text-3); }
+.bk-heart { position: absolute; top: 0; right: 0; display: grid; place-items: center; min-width: 52px; height: 52px; padding: 0 7px; border: 0; background: none; color: var(--text-2); }
+.bk-heart span { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 38px; height: 38px; padding: 0 9px; border-radius: 19px; background: var(--card); }
 .bk-heart small { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .bk-heart[aria-pressed="true"] { color: var(--red); }
 .bk-heart[aria-pressed="true"] svg { fill: currentColor; }

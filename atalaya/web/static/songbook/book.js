@@ -4,7 +4,8 @@
 // somebody leads, the page goes where they go until its reader turns to another song. With #tv it is the big
 // screen of the house (tv.js). All it says is in Basque, as the book.
 
-import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { html, render, useEffect, useLayoutEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { SongCover } from "./cover.js";
 import { Found, find } from "./find.js";
 import { call, useAwake, useBook, useFresh } from "./follow.js";
 import { firstWords, keyOf, shiftKey, showChord } from "./model.js";
@@ -57,6 +58,7 @@ const LEFT = "M15 5l-7 7 7 7";
 const RIGHT = "M9 5l7 7-7 7";
 const DOWN = "M12 5v13M6 13l6 6 6-6";
 const UP = "M6 15l6-6 6 6";
+const UPWARD = "M12 19V6M6 11l6-6 6 6";
 const CHEVRON = "M6 9l6 6 6-6";
 const PLUS = "M12 5v14M5 12h14";
 const CROSS = "M6 6l12 12M18 6L6 18";
@@ -86,8 +88,61 @@ function useRoll(on, pace, stop) {
   }, [on, pace]);
 }
 
-function Panel({ book, prefs, tone, steps, setSteps, close }) {
-  const { chords, setChords, size, setSize, notation, setNotation, speed, setSpeed } = prefs;
+const STILL_MS = 6000; // after a finger moves the page, before it moves by itself again
+
+/**
+ * The part being sung is kept in sight, near the top and with what comes next under it. A page somebody has just moved
+ * is left where they put it until the next part. Says where the part is when it is out of sight: -1 above, 1 below, 0
+ * in sight; and how to go to it.
+ */
+function useKeepUp(section, on, size) {
+  const [away, setAway] = useState(0);
+  const moved = useRef(0);
+  const place = () => {
+    const part = document.querySelector(`.bk-song [data-section="${section}"]`)?.getBoundingClientRect();
+    if (!part) return null;
+    const top = (document.querySelector(".bk-bar")?.getBoundingClientRect().bottom || 0) + 10;
+    const bottom = innerHeight - 92; // the dock
+    return { part, top, bottom };
+  };
+  const look = () => {
+    const at = on && section !== null ? place() : null;
+    setAway(!at ? 0 : at.part.bottom < at.top + 24 ? -1 : at.part.top > at.bottom - 24 ? 1 : 0);
+  };
+  const go = () => {
+    const at = place();
+    if (!at) return;
+    const whole = at.part.top >= at.top && at.part.bottom <= at.bottom;
+    if (whole && at.part.top < at.top + (at.bottom - at.top) * 0.45) return; // it is well where it is
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scrollTo({ top: Math.max(0, scrollY + at.part.top - at.top - Math.min(56, innerHeight * 0.07)), behavior: calm ? "instant" : "smooth" });
+  };
+  const follow = useRef(null);
+  follow.current = { look, go };
+  useEffect(() => {
+    if (!on) return;
+    const hold = () => { moved.current = performance.now(); };
+    let frame = 0;
+    const seen = () => { frame ||= requestAnimationFrame(() => { frame = 0; follow.current.look(); }); };
+    addEventListener("touchmove", hold, { passive: true });
+    addEventListener("wheel", hold, { passive: true });
+    addEventListener("scroll", seen, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener("touchmove", hold);
+      removeEventListener("wheel", hold);
+      removeEventListener("scroll", seen);
+    };
+  }, [on]);
+  useLayoutEffect(() => {
+    if (on && section !== null && (!moved.current || performance.now() - moved.current > STILL_MS)) go();
+    look();
+  }, [section, on, size]);
+  return [away, () => { moved.current = 0; go(); }];
+}
+
+function Panel({ book, live, prefs, tone, steps, setSteps, close }) {
+  const { chords, setChords, size, setSize, notation, setNotation, speed, setSpeed, moves, setMoves } = prefs;
   const Choice = ({ label, value, onPick, options }) => html`<div class="bk-choice" role="group" aria-label=${label}><span>${label}</span><div>
     ${options.map(([one, name]) => html`<button type="button" key=${String(one)} aria-pressed=${String(one === value)} onClick=${() => onPick(one)}>${name}</button>`)}</div></div>`;
   return html`<div class="bk-shade" onClick=${close}></div>
@@ -96,6 +151,7 @@ function Panel({ book, prefs, tone, steps, setSteps, close }) {
         <button type="button" aria-label="Letra txikiagoa" disabled=${size === 0} onClick=${() => setSize(size - 1)}><small>A</small></button>
         <button type="button" aria-label="Letra handiagoa" disabled=${size === SIZES.length - 1} onClick=${() => setSize(size + 1)}><big>A</big></button>
       </div></div>
+      ${live && html`<${Choice} label="Berez jarraitu" value=${moves} onPick=${setMoves} options=${[[true, "Bai"], [false, "Ez"]]} />`}
       <${Choice} label="Abiadura" value=${speed} onPick=${setSpeed} options=${[[0, "Motela"], [1, "Ertaina"], [2, "Azkarra"]]} />
       ${book.chords && html`<${Choice} label="Akordeak" value=${chords} onPick=${setChords} options=${[[true, "Bai"], [false, "Ez"]]} />`}
       ${book.chords && chords && html`<${Choice} label="Izenak" value=${notation} onPick=${setNotation} options=${[["english", "C D E"], ["latin", "Do Re Mi"]]} />
@@ -107,7 +163,7 @@ function Panel({ book, prefs, tone, steps, setSteps, close }) {
     </section>`;
 }
 
-function Song({ book, live, index, open, ask, prefs }) {
+function Song({ book, live, following, index, open, ask, prefs }) {
   const song = book.songs[index];
   const touch = useRef(null);
   const [panel, setPanel] = useState(false);
@@ -119,6 +175,9 @@ function Song({ book, live, index, open, ask, prefs }) {
   const section = sung ? live.section : null;
   const steps = (sung ? live.steps : 0) + own;
   const tuned = book.chords && chords;
+  const led = sung && following;
+  const [away, back] = useKeepUp(section, led && prefs.moves && !rolling, size);
+  const next = led ? book.songs.find((one) => one.id === live.next && one.id !== song.id) : null;
   useAwake();
   useRoll(rolling, SPEEDS[speed] * (SIZES[size] / 19), () => setRolling(false));
   useEffect(() => { scrollTo(0, 0); setOwn(0); setRolling(false); }, [song.id]);
@@ -159,15 +218,19 @@ function Song({ book, live, index, open, ask, prefs }) {
         <button type="button" aria-label="Letra, tonua eta gehiago" aria-expanded=${String(panel)} onClick=${() => setPanel(!panel)}><small>A</small><big>A</big></button>
       </span>
     </header>
-    ${panel && html`<${Panel} book=${book} prefs=${prefs} tone=${showChord(shiftKey(keyOf(song), steps) || "", notation)} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
-    <h1><b>${index + 1}</b>${song.title}</h1>
-    ${notes && html`<p class="bk-author">${notes}</p>`}
-    <div style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
-    <nav class="bk-next">
+    ${panel && html`<${Panel} book=${book} live=${live} prefs=${prefs} tone=${showChord(shiftKey(keyOf(song), steps) || "", notation)} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
+    <div class="bk-head"><div><h1><b>${index + 1}</b>${song.title}</h1>
+      ${notes && html`<p class="bk-author">${notes}</p>`}</div>
+      ${song.art && html`<${SongCover} id=${song.id} art=${song.art} />`}</div>
+    <div style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} whole=${tuned || sung} now=${section} /></div>
+    ${!led && html`<nav class="bk-next">
       ${book.songs[index - 1] ? html`<button type="button" onClick=${() => open(index - 1)}><${Arrow} d=${LEFT} /><span>${book.songs[index - 1].title}</span></button>` : html`<span></span>`}
       ${book.songs[index + 1] ? html`<button type="button" onClick=${() => open(index + 1)}><span>${book.songs[index + 1].title}</span><${Arrow} d=${RIGHT} /></button>` : html`<span></span>`}
-    </nav>
-    ${(long || rolling) && html`<button type="button" class=${`bk-roll${rolling ? " on" : ""}`} aria-pressed=${String(rolling)} aria-label=${rolling ? "Gelditu" : "Korritu berez"} onClick=${() => setRolling(!rolling)}><${Arrow} d=${rolling ? PAUSE : DOWN} /></button>`}
+    </nav>`}
+    ${led && html`<div class=${`bk-lead on${away ? " away" : ""}`} role="status">
+      ${away ? html`<button type="button" onClick=${back}><${Arrow} d=${away < 0 ? UPWARD : DOWN} />Hemen goaz</button>`
+        : html`<i></i><span>${next ? html`Hurrengoa: <b>${next.title}</b>` : `Zuzenean: ${live.by}`}</span>`}</div>`}
+    ${(long || rolling) && !(led && section !== null && prefs.moves) && html`<button type="button" class=${`bk-roll${rolling ? " on" : ""}`} aria-pressed=${String(rolling)} aria-label=${rolling ? "Gelditu" : "Korritu berez"} onClick=${() => setRolling(!rolling)}><${Arrow} d=${rolling ? PAUSE : DOWN} /></button>`}
   </article>`;
 }
 
@@ -179,6 +242,15 @@ function Wishes({ book, live, hearts, love }) {
   return html`<section class="bk-wishes"><h2>Zure eskaerak</h2><ul>${mine.map(({ song, wish }) => html`<li key=${song.id} class=${wish.is}>
     <span>${song.title}</span><small role="status">${wishSaid(wish)}</small>
     ${wish.is !== "now" && html`<button type="button" aria-label=${`${song.title}: eskaera kendu`} onClick=${() => love(song.id, false)}><${Arrow} d=${CROSS} /></button>`}</li>`)}</ul></section>`;
+}
+
+/** What is sung next, while whoever leads gets ready: the song with its picture, and the ones after it. */
+function Coming({ songs: [first, ...rest], numbers, live, open }) {
+  if (!first) return null;
+  const at = numbers.indexOf(first);
+  return html`<section class="bk-coming">
+    <button type="button" disabled=${at < 0} onClick=${() => open(at)}><${SongCover} id=${first.id} art=${first.art} /><span><small>${live.queue.includes(first.id) ? "Hurrengoa" : "Hurrengoa, agian"}</small><b>${first.title}</b>${first.author && html`<em>${first.author}</em>`}</span></button>
+    ${live.queue.length > 1 && rest.length > 0 && html`<p>Gero: ${rest.map((song) => song.title).join(" · ")}</p>`}</section>`;
 }
 
 function Cover({ book, live, open, hearts, love, add, seek, asking }) {
@@ -220,7 +292,12 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
   const end = new Date(book.end * 1000);
   const until = `${DAYS[end.getDay()]}, ${end.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}`;
   const scene = SCENES.includes(book.art);
-  return html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
+  const known = [...book.songs, ...more];
+  const coming = live ? [...new Set([live.next, ...live.queue])].map((id) => known.find((song) => song.id === id)).filter((song) => song && song.id !== live.song).slice(0, 4) : [];
+  return html`${live ? html`<header class="bk-mast">
+      ${scene && html`<img src=${`/static/songbook/covers/${book.art}-small.webp`} alt="" />`}
+      <div><h1>${book.title}</h1>${book.subtitle && html`<p>${book.subtitle}</p>`}</div></header>
+    <${Coming} songs=${coming} numbers=${book.songs} live=${live} open=${open} />` : html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
       ${(scene || book.art === "koroa") && html`<img class="bk-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" width="900" height="1275" />`}
       ${book.art === "arbola" && html`<svg class="bk-tree" viewBox="0 0 100 112" aria-hidden="true">
         <path d="M46 96h8v14h-8z" fill="#785232" />
@@ -231,7 +308,7 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
       </svg>`}
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
-    </header>
+    </header>`}
     ${live && html`<${Wishes} book=${book} live=${live} hearts=${hearts} love=${love} />
       <h2 class="bk-what">Zer abestu nahi duzu?</h2>
       <p class="bk-hint">Markatu bihotz batekin edo bilatu beste edozein kantu. Gidariak ikusiko du.</p>`}
@@ -245,9 +322,9 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
         const now = live?.song === song.id;
         const sung = !now && live?.sung.includes(song.id);
         return html`<li key=${song.id} class=${`${now ? "now" : ""}${sung ? " sung" : ""}`}><button type="button" class="bk-pick" onClick=${() => open(i)}>
-            <b>${i + 1}</b><span><${Found} text=${song.title} query=${search} /></span>
+            <${SongCover} id=${song.id} art=${song.art} /><b>${i + 1}</b><span><${Found} text=${song.title} query=${search} /></span>
             <small>${now ? "Orain abesten" : sung ? "Abestuta" : html`<${Found} text=${line || song.author || firstWords(song)} query=${search} />`}</small></button>
-          ${live && !now && html`<button type="button" class="bk-heart" aria-pressed=${String(mine)} aria-label=${`${song.title} abestu nahi dut`} onClick=${() => love(song.id, !mine)}><${Arrow} d=${HEART} />${count > 0 && html`<small>${count}</small>`}</button>`}</li>`;
+          ${live && !now && html`<button type="button" class="bk-heart" aria-pressed=${String(mine)} aria-label=${`${song.title} abestu nahi dut`} onClick=${() => love(song.id, !mine)}><span><${Arrow} d=${HEART} />${count > 0 && html`<small>${count}</small>`}</span></button>`}</li>`;
       })}
     </ol>
     ${words && !shown.length && !others.length && !seeking && html`<p class="bk-hint">Ez dago kantutegian.${canSeek ? " Bilatu interneten:" : ""}</p>`}
@@ -256,7 +333,7 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
     ${more.length > 0 && !words && html`<button type="button" class="bk-more" aria-expanded=${String(all)} onClick=${() => setAll(!all)}>${all ? "Ezkutatu besteak" : `Ikusi denak: beste ${more.length}`}<${Arrow} d=${all ? UP : CHEVRON} /></button>`}
     ${others.length > 0 && html`<section class="bk-others"><h2>Etxeko beste kantuak</h2>
       <ol class="bk-cards">${others.map(({ song, line }) => html`<li key=${song.id}><button type="button" class="bk-pick" disabled=${adding === song.id} onClick=${() => bring(song)}>
-        <span><${Found} text=${song.title} query=${search} /></span><small><${Found} text=${line || song.author || song.first} query=${search} /></small>
+        <${SongCover} id=${song.id} art=${song.art} /><span><${Found} text=${song.title} query=${search} /></span><small><${Found} text=${line || song.author || song.first} query=${search} /></small>
         <i>${adding === song.id ? "Eskatzen…" : html`<${Arrow} d=${PLUS} />Eskatu`}</i></button></li>`)}</ol></section>`}
     ${note && html`<p class="bk-note" role="status">${note}</p>`}
     <p class="bk-until">Eskuragarri: ${until} arte</p>`;
@@ -273,7 +350,7 @@ const PROBLEMS = {
 /** Where whoever leads is, and the way back to them after looking at another song. */
 function Leader({ book, live, following, follow }) {
   const at = book.songs.findIndex((song) => song.id === live.song);
-  if (following) return html`<div class="bk-lead on" role="status"><i></i>${at < 0 ? `${live.by} hurrengoa aukeratzen ari da` : `Zuzenean: ${live.by}`}</div>`;
+  if (following) return at < 0 && html`<div class="bk-lead on" role="status"><i></i><span>${live.by} hurrengoa aukeratzen ari da</span></div>`; // in a song, it says it itself
   return html`<button type="button" class="bk-lead" onClick=${follow}><i></i><span>${at < 0 ? `${live.by} hurrengoa aukeratzen ari da` : html`${live.by} hemen doa: <b>${book.songs[at].title}</b>`}</span><strong>Jarraitu</strong></button>`;
 }
 
@@ -287,9 +364,10 @@ function Book() {
   const [size, setSize] = useKept("size", 2);
   const [names, setNotation] = useKept("notation", null); // until they choose, as the book is printed
   const [speed, setSpeed] = useKept("speed", 1);
+  const [moves, setMoves] = useKept("moves", true); // the page keeps up with what is sung
   const [asking, setAsking] = useState(0);
   const [session, setSession] = useKept("session", null);
-  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "english", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed };
+  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "english", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed, moves, setMoves };
   const setFollowing = (on) => { following.current = on; redraw((n) => n + 1); };
   useEffect(() => { document.title = book?.title || "Kantutegia"; }, [book?.title]);
   // A song is a step forward from the list, and going to the next one is not another.
@@ -367,7 +445,7 @@ function Book() {
   const index = book.songs.findIndex((song) => song.id === ident);
   return html`${index < 0
       ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} asking=${asking} />`
-      : html`<${Song} book=${book} live=${live} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
+      : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
     ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import re
@@ -21,6 +22,7 @@ from atalaya_server.floorplan import setup as floorplan_setup
 from atalaya_server.guests import MAP_CLASSES, MAP_DOMAINS, PASS, placed, qr_pdf
 from atalaya_server.hub import HubError
 from atalaya_server.songs import setup as songs_setup
+from PIL import Image
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 NAME = "casa.example.com"
@@ -109,7 +111,7 @@ async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(h
         "/cancionero",
         *(
             f"/static/songbook/{name}"
-            for name in ("book.js", "find.js", "follow.js", "tv.js", "book.css", "lora.woff2")
+            for name in ("book.js", "cover.js", "find.js", "follow.js", "tv.js", "book.css", "lora.woff2")
         ),
     )
     for path in (*pages, "/static/vendor/preact-htm.js"):
@@ -120,6 +122,21 @@ async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(h
         assert "Set-Cookie" not in response.headers
     async with house.outside("POST", "/api/songbook", json={"token": "x" * 32}) as response:
         assert response.status == 410
+    # The pictures of the songs are given while the link is open.
+    async with house.home("GET", "/api/songs") as response:
+        song = (await response.json())["songs"][0]["id"]
+    drawn = io.BytesIO()
+    Image.new("RGB", (90, 60), "red").save(drawn, "PNG")
+    kind = {"Content-Type": "image/png"}
+    async with house.home("POST", f"/api/songs/{song}/art", data=drawn.getvalue(), headers=kind) as response:
+        told = await response.json()
+        art = next(one["art"] for one in told["songs"] if one["id"] == song)
+    async with house.outside("GET", f"/cancionero/art/{art}-s.webp") as response:
+        assert response.status == 200 and response.content_type == "image/webp"
+    async with house.outside("GET", f"/cancionero/art/{'0' * 24}.webp") as response:
+        assert response.status == 404
+    async with house.outside("POST", f"/api/songs/{song}/art", data=drawn.getvalue(), headers=kind) as response:
+        assert response.status == 401
     # What is sung now, and a heart for a song, go with the same token.
     for path in ("/api/songbook/live", "/api/songbook/ask"):
         async with house.outside("POST", path, json={"token": token}) as response:

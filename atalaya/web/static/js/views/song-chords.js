@@ -1,5 +1,5 @@
-// The chords others have written for a song: looked for by its title, in a page or in a text one pastes, and put over
-// its own words before taking them (ChordSearch). And what they say of the chords it already has, one line at a time
+// The chords others have written for a song: looked for by its title in the chord sites, by the agent all over the web
+// or in a text one pastes, and put over its own words before taking them (ChordSearch). And what they say of the chords it already has, one line at a time
 // (Tips): nothing changes until it is said yes to.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
@@ -28,6 +28,7 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
   const [busy, setBusy] = useState(""); // "search" | "web" | "paste"
   const [found, setFound] = useState(null);
   const [problem, setProblem] = useState("");
+  const [said, setSaid] = useState(""); // what the agent says of its search
   const [seen, setSeen] = useState(null); // the one being looked at
   const [steps, setSteps] = useState(0);
   const turn = useRef(0);
@@ -42,6 +43,7 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
         setFound(answer.found);
         setLinks(answer.links || []);
         setComplete(answer.complete !== false);
+        setSaid(what === "web" ? answer.note || "" : "");
       }
       if (what === "paste" && answer.found.length) open(answer.found[0]);
       if (what === "paste" && !answer.found.length) setProblem("Ahí no hay acordes que casen con tu letra.");
@@ -95,19 +97,20 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
       <input type="search" value=${asked} maxlength="120" aria-label="Título o nombre alternativo" placeholder="Título o nombre alternativo" enterkeyhint="search" onInput=${(event) => setAsked(event.target.value)} />
       <button class="round" aria-label="Buscar" disabled=${!!busy || !asked.trim()}><${Icon} name="search" /></button>
     </form>
-    ${busy && html`<p class="card empty" role="status">${busy === "web" ? "Buscando en toda la web… puede tardar un minuto." : busy === "paste" ? "Leyendo los acordes…" : "Buscando en los cancioneros…"}</p>`}
+    ${busy && html`<p class="card empty" role="status">${busy === "web" ? "El agente busca por toda la web y comprueba cada página con tu letra. Suele tardar un minuto." : busy === "paste" ? "Leyendo los acordes…" : "Buscando en los cancioneros y las webs de acordes…"}</p>`}
     ${problem && html`<p class="card empty" role="alert">${problem}</p>`}
     ${!busy && !complete && html`<p class="sg-note" role="status">Alguna fuente no respondió. Puedes repetir la búsqueda.</p>`}
     ${!busy && !problem && found && !found.length && !links.length && html`<p class="card empty">Sin coincidencias. Prueba con otro título o pega tu hoja con acordes.</p>`}
+    ${!busy && said && html`<p class="sg-note" role="status">${said}</p>`}
     ${!busy && found?.length > 0 && html`<ul class="sf-list">${found.map((one, i) => html`<li key=${i}><button type="button" class="card sf-one" onClick=${() => open(one)}>
       <span class="grow"><b>${one.title || "Sin título"}</b><small>${by(one)}</small>
         <span class="sf-chords">${one.chords.slice(0, 7).map((name) => html`<i key=${name}>${showChord(name, notation)}</i>`)}</span></span>
-      <span class="sf-fit"><b>${percent(one.fit)}</b><small>de tu letra</small>${one.same !== null && html`<small>${percent(one.same)} como los tuyos</small>`}</span>
+      <span class="sf-fit"><b>${percent(one.fit)}</b><small>de tu letra</small>${one.full >= one.fit + 0.1 && html`<small>${percent(one.full)} con las iguales</small>`}${one.same !== null && html`<small>${percent(one.same)} como los tuyos</small>`}</span>
       <${Icon} name="chevron" />
     </button></li>`)}</ul>`}
     ${!busy && links.length > 0 && html`<section class="sf-references">
       <h3>Fuentes para revisar</h3>
-      <p class="sg-note">Coinciden por título. Abre una, copia la letra con sus acordes y vuelve aquí para pegarla.</p>
+      <p class="sg-note">Estas no se han podido leer desde aquí. Abre una, copia la letra con sus acordes y vuelve para pegarla.</p>
       <ul class="sf-list">${links.map((item) => html`<li key=${item.url}>
         <a class="card sf-one" href=${item.url} target="_blank" rel="noopener noreferrer" aria-current=${visited?.url === item.url ? "true" : null} onClick=${() => visit(item)}>
           <span class="grow"><b>${item.title}</b><small>${[item.name, item.artist || item.via].filter(Boolean).join(" · ")}</small></span>
@@ -117,7 +120,7 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
     </section>`}
     ${pasting === null
       ? html`<div class="sf-more"><button type="button" class="btn small" onClick=${() => setPasting("")}><${Icon} name="copy" />Pegar mi hoja</button>
-          ${ai && html`<button type="button" class="btn small" disabled=${!!busy} title="La búsqueda web solo aporta enlaces. Cuesta unos céntimos." onClick=${() => search(true)}><${Icon} name="globe" />Buscar en toda la web</button>`}</div>`
+          ${ai && html`<button type="button" class="btn small" disabled=${!!busy} title="Busca otros títulos, cancioneros en PDF y blogs. Usa tu cuenta de ChatGPT o Claude si está conectada." onClick=${() => search(true)}><${Icon} name="sparkles" />Que lo busque el agente</button>`}</div>`
       : html`<form class="sf-paste" onSubmit=${(event) => { event.preventDefault(); if (pasting.trim()) look("paste", { text: pasting, url: url.trim() }); }}>
           ${navigator.clipboard?.readText && html`<button type="button" class="sg-primary" disabled=${!!busy} onClick=${paste}><${Icon} name="copy" />${visited ? `Pegar lo copiado de ${visited.name}` : "Pegar lo copiado"}</button>`}
           <label>Enlace de la fuente (opcional)<input type="url" maxlength="300" placeholder="https://…" value=${url} onInput=${(event) => setUrl(event.target.value)} /></label>

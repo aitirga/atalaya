@@ -21,6 +21,7 @@ import { readPref, toast, writePref } from "../store.js";
 import { FloatingMenu } from "./quick-actions.js";
 import { SongAudio } from "./song-audio.js";
 import { ChordSearch, Credit, Tips } from "./song-chords.js";
+import { SongPicture } from "./song-picture.js";
 import { Rehearsal } from "./song-rehearsal.js";
 import { Tone } from "./song-tone.js";
 import { Writer, putBack, sight, steady, uncover, usePlayed } from "./song-writer.js";
@@ -1044,7 +1045,7 @@ function filledIn(song) {
 let going = null; // «Editar» goes on in the next song, in "chords" or "words": what was being edited in the one before
 const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión, se guardará al volver" };
 
-export function SongEditor({ kept, ai, playing, references, notation, onNotation, onRead, onRemove, home }) {
+export function SongEditor({ kept, ai, playing, references, notation, onNotation, onRead, onRemove, home, pictures = null, act = null }) {
   const { song, now, local, status, why, update, fold, revert, undo, redo, canUndo, canRedo } = useSong(kept, () => look());
   const seen = useRef(null); // where what is before the eyes was, until the sheet is drawn again
   const look = (line) => { seen.current ??= sight(line); };
@@ -1341,6 +1342,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
       ${kept.photos.length > 0 && html`<button type="button" class="btn small" aria-label=${photo ? "Ocultar la foto" : "Ver la foto"} aria-pressed=${String(photo)} onClick=${() => setPhoto(!photo)}><${Icon} name="gallery" /><span>${photo ? "Ocultar foto" : "Ver foto"}</span></button>`}
       ${ai && kept.photos.length > 0 && html`<button type="button" class="btn small quiet" aria-label=${asking === "read" ? null : "Leer la foto otra vez"} onClick=${confirmed("read", onRead)}><${Icon} name="refresh" />${asking === "read" ? "Se perderán los cambios. ¿Leer otra vez?" : html`<span>Leer la foto otra vez</span>`}</button>`}
       ${sung && html`<${SongAudio} id=${kept.id} audio=${kept.audio || null} title=${song.title} />`}
+      ${sung && pictures && html`<${SongPicture} song=${kept} about=${pictures} act=${act} />`}
       <button type="button" class="btn small quiet" aria-label=${asking === "remove" ? null : "Eliminar canción"} onClick=${confirmed("remove", onRemove)}><${Icon} name="trash" />${asking === "remove" ? "¿Eliminar del todo?" : html`<span>Eliminar canción</span>`}</button>
     </div>
     ${!words && piano && html`<p class="se-piano"><${Icon} name="piano" />Toca un sitio y toca el acorde en el piano</p>`}

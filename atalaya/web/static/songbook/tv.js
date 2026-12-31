@@ -2,6 +2,7 @@
 // fits, with the part being sung standing out, for a room to read from the sofa. Between songs, the cover with the QR.
 
 import { html, useEffect, useRef } from "../vendor/preact-htm.js";
+import { SongCover } from "./cover.js";
 import { Fit } from "./fit.js";
 import { useAwake, useBook, useFresh } from "./follow.js";
 import { SongSheet } from "./sheet.js";
@@ -45,15 +46,17 @@ const following = (count) => (count === 1 ? "Mugikor 1 zuzenean" : `${count} mug
 function Waiting({ book, live }) {
   const queue = (live?.queue || []).map((id) => book.songs.find((one) => one.id === id)).filter(Boolean).slice(0, 4);
   const asked = Object.entries(live?.asks || {}).map(([id, count]) => ({ song: book.songs.find((one) => one.id === id), count })).filter((one) => one.song && ![...live.sung, ...live.no].includes(one.song.id)).sort((a, b) => b.count - a.count).slice(0, 4);
+  const next = queue[0] || book.songs.find((one) => one.id === live?.next);
   return html`<section class="tv-cover">
-    ${!["arbola", "soila"].includes(book.art) && html`<img class="tv-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" />`}
+    ${next?.art ? html`<div class="tv-next" key=${next.art}><${SongCover} id=${next.id} art=${next.art} large /></div>`
+      : !["arbola", "soila"].includes(book.art) && html`<img class="tv-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" />`}
     <${Snow} />
     <div class="tv-title">
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
       <div class="tv-join"><img src=${book.qr} alt="Kantutegiaren QR kodea" /><div><b>Eskaneatu eta abestu</b><span>Kantuak berez irekitzen dira zure mugikorrean</span>${live?.people > 0 && html`<small>${following(live.people)}</small>`}</div></div>
       ${queue.length > 0 && html`<ol class="tv-asked">${queue.map((song, i) => html`<li key=${song.id}><i>${i ? `${i + 1}.` : "Hurrengoa"}</i>${song.title}</li>`)}</ol>`}
-      ${!queue.length && asked.length > 0 && html`<ol class="tv-asked">${asked.map(({ song, count }) => html`<li key=${song.id}><i>♥ ${count}</i>${song.title}</li>`)}</ol>`}
+      ${!queue.length && (next || asked.length > 0) && html`<ol class="tv-asked">${next && html`<li key="next"><i>Hurrengoa, agian</i>${next.title}</li>`}${asked.filter((one) => one.song !== next).map(({ song, count }) => html`<li key=${song.id}><i>♥ ${count}</i>${song.title}</li>`)}</ol>`}
     </div>
   </section>`;
 }
@@ -63,7 +66,7 @@ function Singing({ book, live, index }) {
   const { chords } = book; // none while somebody leads: they are only for who plays
   const next = book.songs.find((one) => one.id === live.next);
   return html`<section class="tv-song" key=${song.id}>
-    <header><b>${index + 1}</b><h1>${song.title}</h1><aside>${next && html`<span>Hurrengoa · <b>${next.title}</b></span>`}<small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></aside></header>
+    <header>${song.art && html`<${SongCover} id=${song.id} art=${song.art} />`}<b>${index + 1}</b><h1>${song.title}</h1><aside>${next && html`<span>Hurrengoa · <b>${next.title}</b></span>`}<small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></aside></header>
     <${Fit} what=${`${song.id} ${chords} ${live.steps} ${JSON.stringify(song.sections).length}`} columns=${4} most=${0.075}>
       <${SongSheet} song=${song} notation=${book.notation} steps=${live.steps} chords=${chords} now=${live.section} />
     </${Fit}>

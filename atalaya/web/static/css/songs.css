@@ -526,7 +526,10 @@ a.sg-song:active { transform: scale(0.985); }
 @media (min-width: 761px) { .sc-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; } }
 .sc-card { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 14px 13px; overflow: hidden; transition: transform 0.16s; }
 .sc-card:active { transform: scale(0.98); }
-.sc-card > .song-cover { flex: none; width: calc(100% + 28px); height: 78px; margin: 0 -14px 3px; }
+.sc-card > .song-cover { flex: none; width: calc(100% + 28px); height: auto; aspect-ratio: 16 / 9; margin: 0 -14px 3px; object-fit: cover; }
+.sp-picture { border-radius: 20px; overflow: hidden; }
+.sp-picture .song-cover { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; transition: opacity 0.3s; }
+.sp-picture[data-busy] .song-cover { opacity: 0.45; }
 .sc-card, .sg-held { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .sc-open { display: grid; gap: 3px; color: var(--text); text-decoration: none !important; }
 .sc-open::after { position: absolute; inset: 0; content: ""; }

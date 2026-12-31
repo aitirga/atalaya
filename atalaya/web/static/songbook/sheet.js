@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { chordLabel, layLine, nameOf, sungAgain, unfolded } from "./model.js";
+import { chordLabel, layLine, nameOf, sungAgain, unfolded, wholeSection } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -56,9 +56,11 @@ export function Line({ line, notation, steps = 0, mine = false, chords = true, C
 
 /** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the
  * player's own version: the other chords they can play and those that are only theirs. With chords, what is sung
- * again is written out each time, to be read straight down; the words alone only name it. */
-export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine = false, now = null, currentLine = null, currentChord = null, onSection = null }) {
-  const song = chords ? unfolded(kept) : kept;
+ * again is written out each time, to be read straight down; the words alone only name it, unless they are `whole`. */
+export function SongSheet({ song: kept, notation, steps = 0, chords = true, whole = chords, mine = false, now = null, currentLine = null, currentChord = null, onSection = null }) {
+  const song = whole ? unfolded(kept) : kept;
+  // A chorus only named is sung with the words of the one written before: that one stands out too.
+  const words = now === null ? null : wholeSection(song, now);
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
   const place = (i) => ({
     "data-section": i,
@@ -67,7 +69,7 @@ export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine
       onSection(i, Number(event.target.closest(".sb-line")?.dataset.row ?? 0), chord == null ? null : Number(chord));
     }, onKeyDown: (event) => event.key === "Enter" && onSection(i) }),
   });
-  const mark = (i) => (i === now ? " now" : "");
+  const mark = (i) => (i === now || (words && song.sections[i] === words) ? " now" : "");
   return html`<div class=${`sb-sheet${now === null ? "" : " led"}`}>
     ${song.sections.map((section, i) => {
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.some((chord) => mine || !chord.mine)));

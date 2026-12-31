@@ -90,7 +90,7 @@ export function SeekSheet({ songs, ai, asked: from = "", home, live = false, see
     ${mine.length > 0 && !busy && html`<section><h4>Ya las tienes</h4><ul class="sk-mine">${mine.map(({ song, line }) => html`<li key=${song.id}><a href=${`${home}/${song.id}`}><${SongWords} song=${song} line=${line} query=${asked} /><${Icon} name="chevron" /></a></li>`)}</ul></section>`}
     <div aria-live="polite">
       ${busy === "seek" && html`<p class="sk-busy">Buscando «${asked}»…</p>`}
-      ${busy === "deep" && html`<p class="sk-busy">Averiguando qué canción es… Puede tardar un minuto.</p>`}
+      ${busy === "deep" && html`<p class="sk-busy">El agente averigua qué canción es… Puede tardar un minuto.</p>`}
       ${problem && html`<p class="sg-warn" role="alert">${problem}</p>`}
       ${current && !["seek", "deep"].includes(busy) && html`
         ${found.length > 0 ? html`<ul class="sk-found">${found.map((one) => html`<${Offer} key=${one.key} one=${one} open=${open === one.key} busy=${!!busy} home=${home} live=${live}

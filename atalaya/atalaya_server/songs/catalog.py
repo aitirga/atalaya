@@ -70,24 +70,27 @@ def acordesweb(page: str) -> list[Link]:
 
 
 def lacuerda(page: str) -> list[Link]:
-    """LaCuerda stores paths in reverse order. Never guess a filename from the displayed title."""
-
-    def array(name: str) -> list[str]:
-        match = re.search(rf"\b{name}\s*=\s*\[([^\]]*)\]", page)
-        return re.findall(r"""['"]([^'"]*)['"]""", match[1])[::-1] if match else []
-
-    artists, files = array("hds"), array("fns")
-    labels = {url.strip("/"): _said(text).strip() for url, text in ANCHORS.findall(page) if re.fullmatch(r"/\w+/", url)}
+    """LaCuerda gives the files of its results in a list apart, now in their order and now backwards: of the two a
+    song may have, the one that is named like it."""
+    match = re.search(r"\bfns\s*=\s*\[([^\]]*)\]", page)
+    files = re.findall(r"""['"]([^'"]*)['"]""", match[1]) if match else []
     out = []
-    for number, kind, text in re.findall(
-        r"""(?is)<li\b[^>]*id=['"]r(\d+)['"][^>]*lcd=['"]([^'"]+)['"][^>]*>(.*?)</li>""", page
+    for artist, name, songs in re.findall(
+        r"(?is)<a href=[\"']/(\w+)/[\"']>(.*?)</a>\s*</td>\s*<td>\s*<ul(.*?)</ul>", page
     ):
-        i = int(number)
-        if i >= min(len(files), len(artists)) or "R" not in kind:
-            continue
-        artist, slug = artists[i], files[i]
-        if artist in labels and re.fullmatch(r"[\w-]+", slug):
-            out.append(link("LaCuerda", f"https://acordes.lacuerda.net/{artist}/{slug}", _said(text), labels[artist]))
+        for number, kind, text in re.findall(
+            r"""(?is)<li\b[^>]*id=['"]r(\d+)['"][^>]*lcd=['"]([^'"]+)['"][^>]*>(.*?)</li>""", songs
+        ):
+            title, i = _said(text).strip(), int(number)
+            if i >= len(files) or "R" not in kind:
+                continue
+            slug = max(
+                (files[i], files[-1 - i]), key=lambda file: _named(title, re.sub(r"_\d+$", "", file).replace("_", " "))
+            )
+            if re.fullmatch(r"[\w-]+", slug) and _named(title, slug.replace("_", " ")) >= 0.5:
+                out.append(
+                    link("LaCuerda", f"https://acordes.lacuerda.net/{artist}/{slug}", title, _said(name).strip())
+                )
     return out
 
 

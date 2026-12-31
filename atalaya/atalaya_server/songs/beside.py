@@ -25,6 +25,7 @@ ALIKE = 0.75  # and less than this, its other chords are more likely a choice th
 LEAST = 4  # chords in the same places, to say anything
 LOOSE = 3  # chords one after another past the end of a line: they are written in its margin, not over their letters
 KEEP = 4  # sheets of each song
+SOUGHT_AGAIN = 90 * 86400  # before the agent looks for a song once more
 MANY = 3  # the same change in as many lines is a way of playing it
 RICH = re.compile(r"alt|b5|b9|#|13|dim|6|/|maj|9|sus|aug")
 NEAR = 2  # how many syllables away two chords can be and still be the same one, written with less care
@@ -275,7 +276,17 @@ class Beside:
 
     def needs_links(self, song: dict[str, Any]) -> bool:
         kept = self.kept.get(song["id"], {})
-        return kept.get("query") != [song["title"], song["author"]] or kept.get("retry", 0) < time.time()
+        asked = kept.get("query") == [song["title"], song["author"]]
+        return not asked or "web" not in kept or kept.get("retry", 0) < time.time()
+
+    def unsought(self, song: dict[str, Any]) -> bool:
+        """Whether the agent (agent.py) has not looked for it by the name it has, or it was long ago."""
+        name, when = self.kept.get(song["id"], {}).get("sought") or (None, 0)
+        return name != [song["title"], song["author"]] or when + SOUGHT_AGAIN < time.time()
+
+    def sought(self, song: dict[str, Any]) -> None:
+        self.kept.setdefault(song["id"], {"no": []})["sought"] = [[song["title"], song["author"]], time.time()]
+        self.save()
 
     def record(self, song: dict[str, Any], links: list[dict[str, str]], complete: bool) -> None:
         kept = self.kept.setdefault(song["id"], {"no": []})
@@ -289,8 +300,8 @@ class Beside:
         )
         self.save()
 
-    def put(self, song: dict[str, Any], found: list[dict[str, Any]]) -> None:
-        """What was found for a song (sources.search), over its words."""
+    def put(self, song: dict[str, Any], found: list[dict[str, Any]], where: str = "found") -> None:
+        """What was found for a song over its words: `found` in the songbooks, or on the `web`."""
         sheets = [
             {
                 **{name: one[name] for name in ("source", "url", "title", "artist", "fit")},
@@ -299,13 +310,19 @@ class Beside:
             for one in found[:KEEP]
         ]
         old = self.kept.get(song["id"], {})
-        self.kept[song["id"]] = {
+        same = old.get("words") == words_of(song)  # what was found over other words says nothing of these
+        kept = {
             **old,
+            **({} if same else {"found": [], "checked": 0}),
             "words": words_of(song),
-            "checked": time.time(),
-            "found": sheets,
+            where: sheets,
             "no": old.get("no", []),
         }
+        if where == "found":
+            kept["checked"] = time.time()
+            if not same:
+                kept.pop("web", None)
+        self.kept[song["id"]] = kept
         self._told.pop(song["id"], None)
         self.save()
 
@@ -330,7 +347,7 @@ class Beside:
             return None
         best: dict[str, Any] | None = None
         most = -1.0
-        for sheet in kept["found"]:
+        for sheet in [*kept["found"], *kept.get("web", [])]:
             if sheet["fit"] < enough:
                 continue
             sections = [

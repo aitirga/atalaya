@@ -8,6 +8,7 @@ hold an address or a sign-in link, so it is classified here and never logged.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -83,6 +84,7 @@ class Ask:
     web: bool = False
     seconds: float = 90.0
     tools: tuple[str, str] | None = None  # the address and key of a turn's tools (turn.py)
+    draws: bool = False  # it may make a picture
 
 
 @dataclass
@@ -92,6 +94,7 @@ class Answer:
     cached: int = 0
     output: int = 0
     searches: int = 0
+    pictures: list[bytes] = field(default_factory=list)
 
 
 @dataclass
@@ -394,7 +397,8 @@ class Codex(Client):
         ):
             command += ["-c", setting]
         for feature in CODEX_OFF:
-            command += ["--disable", feature]
+            if feature != "image_generation" or ask is None or not ask.draws:
+                command += ["--disable", feature]
         async with _process(command, cwd, env) as run:
             assert run.stdin is not None  # noqa: S101
             frames = _frames(run)
@@ -502,6 +506,8 @@ class Codex(Client):
                         answer.text = item["text"]  # the last one is the answer
                     elif item["type"] == "webSearch":
                         answer.searches += 1
+                    elif item["type"] == "imageGeneration":
+                        self._keep(item, answer)
                 elif method == "thread/tokenUsage/updated":
                     used = (params.get("tokenUsage") or {}).get("total") or {}
                     answer.input = int(used.get("inputTokens") or 0)
@@ -515,6 +521,17 @@ class Codex(Client):
                     if not answer.text.strip():
                         raise AgentError("Codex answered nothing")
                     return answer
+
+    def _keep(self, item: dict[str, Any], answer: Answer) -> None:
+        """A picture it made. It leaves another copy in its own folder, which nobody would ever clear away."""
+        with contextlib.suppress(ValueError):  # not in base64
+            if raw := base64.b64decode(str(item.get("result") or "").rpartition(",")[2]):
+                answer.pictures.append(raw)
+        drawn, saved = (self.folder / "generated_images").resolve(), Path(str(item.get("savedPath") or "/")).resolve()
+        if saved.is_relative_to(drawn) and saved != drawn:
+            with contextlib.suppress(OSError):
+                saved.unlink()
+                saved.parent.rmdir()
 
     @staticmethod
     def _check(turn: dict[str, Any]) -> None:

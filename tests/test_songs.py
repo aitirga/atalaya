@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiohttp import web
 from atalaya_server import songs
+from atalaya_server.agents.clients import AgentError
 from atalaya_server.ai import AssistantError
 from atalaya_server.assistant_routes import TOOLBOX
 from atalaya_server.pc import PCS, PcError
@@ -568,7 +569,7 @@ async def test_the_link_shows_the_songs_for_a_day_and_nothing_else(api):
     assert page.endswith("/cancionero") and len(token) >= 32
 
     book = await api.call("POST", "/api/songbook", token=token)
-    assert [set(song) for song in book["songs"]] == [{"id", "key", "title", "author", "sections"}]
+    assert [set(song) for song in book["songs"]] == [{"id", "key", "title", "author", "sections", "art"}]
     assert "Secreta" not in json.dumps(book) and hidden["id"] not in json.dumps(book)
     assert book["songs"][0]["sections"][0]["lines"] == [{"text": "Duerme ya", "chords": [{"at": 0, "name": "C"}]}]
     await api.call("POST", "/api/songbook", 410, token=token[:-1])
@@ -762,7 +763,8 @@ async def test_whoever_follows_adds_songs_and_the_book_stays_as_it_was(api):
     await api.call("PUT", "/api/songs/book", songs=ids)
     book = await api.call("POST", "/api/songbook", token=token)
     assert [song["title"] for song in book["more"]] == ["Árbol", "Casa", "Zu"]
-    assert book["more"][0] == {"id": more["Árbol"], "title": "Árbol", "author": "", "first": "Árbol de noche"}
+    first = {"id": more["Árbol"], "title": "Árbol", "author": "", "first": "Árbol de noche", "art": None}
+    assert book["more"][0] == first
 
     told = await api.call("POST", "/api/songbook/add", token=token, device=PHONE, song=more["Casa"])
     assert [song["id"] for song in told["songs"]] == [*ids, more["Casa"]] and told["mark"] != book["mark"]
@@ -1409,3 +1411,69 @@ async def test_a_song_found_outside_is_chosen_and_added_once(api, monkeypatch):
     await api.call("POST", "/api/songs/seek", 410, take="nothing")
     offered.side_effect = songs.finder.SilentError
     await api.call("POST", "/api/songs/seek", 503, words="zenbakiak")
+
+
+def painted(color="red"):
+    raw = io.BytesIO()
+    Image.new("RGB", (900, 600), color).save(raw, "PNG")
+    return raw.getvalue()
+
+
+async def test_a_song_has_a_picture_drawn_or_of_ones_own(api):
+    drawn = AsyncMock(return_value=SimpleNamespace(pictures=[painted()]))
+    api.assistant.agents = SimpleNamespace(clients={"codex": None}, ready=lambda _: True, draw=drawn)
+    ident = api.store.add(
+        {
+            "title": "Hator",
+            "sections": [{"kind": "verse", "lines": [{"text": "Hator, hator, mutil etxera", "chords": []}]}],
+        }
+    )["id"]
+    bare = api.store.add({"title": "Sin letra"})["id"]
+
+    async def state():
+        told = await api.call("GET", "/api/songs")
+        return told, next(song for song in told["songs"] if song["id"] == ident).get("art")
+
+    await api.call("POST", f"/api/songs/{bare}/art", 409, draw=True)
+    told = await api.call("POST", f"/api/songs/{ident}/art", draw=True)
+    assert told["draws"] and told["drawing"] == [ident]
+    for _ in range(200):
+        told, first = await state()
+        if first:
+            break
+        await asyncio.sleep(0.01)
+    assert not told["drawing"] and "Hator, hator" in drawn.await_args.args[1]
+    for name in (first, f"{first}-s"):
+        assert (await api.call("GET", f"/cancionero/art/{name}.webp"))[8:12] == b"WEBP"
+
+    async def send(data, status):
+        headers = {"Origin": str(api.client.make_url("/")).rstrip("/"), "Content-Type": "image/png"}
+        async with api.client.post(f"/api/songs/{ident}/art", data=data, headers=headers) as response:
+            assert response.status == status
+
+    await send(b"nothing", 400)
+    assert (await state())[1] == first
+    await send(painted("blue"), 200)
+    _, own = await state()
+    assert own != first
+    await api.call("GET", f"/cancionero/art/{first}.webp", 404)  # the one before is not kept
+    await api.call("POST", f"/api/songs/{ident}/art", draw=False)
+    assert (await state())[1] is None and not list((api.folder / "art").iterdir())
+
+
+async def test_a_picture_that_could_not_be_drawn_says_so(api):
+    drawn = AsyncMock(side_effect=AgentError("no room"))
+    api.assistant.agents = SimpleNamespace(clients={"codex": None}, ready=lambda _: True, draw=drawn)
+    ident = api.store.add(
+        {
+            "title": "Hator",
+            "sections": [{"kind": "verse", "lines": [{"text": "Hator, hator, mutil etxera", "chords": []}]}],
+        }
+    )["id"]
+    await api.call("POST", f"/api/songs/{ident}/art", draw=True)
+    for _ in range(200):
+        told = await api.call("GET", "/api/songs")
+        if told["undrawn"]:
+            break
+        await asyncio.sleep(0.01)
+    assert "No se pudo dibujar" in told["undrawn"][ident] and not told["drawing"]

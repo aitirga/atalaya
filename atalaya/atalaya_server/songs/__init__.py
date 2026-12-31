@@ -35,12 +35,14 @@ from aiohttp import web
 
 from .. import ai
 from ..access import ACCESS
+from ..agents import accounts
+from ..agents.clients import AgentError
 from ..assistant_routes import TOOLBOX, _same_origin, _viewer
 from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..reminders import person_phones
 from ..viewer import normalize_address
-from . import arrangement, audio, batches, catalog, finder, pdf, printer, reader, sources
+from . import agent, arrangement, art, audio, batches, catalog, finder, pages, pdf, printer, reader, sources
 from .beside import Beside, compare
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import clean_song, from_text, sounds, words
@@ -55,6 +57,10 @@ CALM_SECONDS = 5.0  # after a change, before looking for the chords and the reco
 PAUSE_SECONDS = 4.0  # between a song and the next one, for those who give the chords
 HEAR_SECONDS = 25.0  # and for YouTube
 REST_SECONDS = 1800.0  # when they do not answer
+AGENT_SECONDS = 20.0  # between two songs the agent looks for
+DRAW_SECONDS = 90.0  # and between two pictures
+DRAWN_A_DAY = 5  # without anybody asking
+MOST_PAGES = 4  # of the chord sites, opened for one song
 SCREEN = "/cancionero#tv"
 SCREEN_SECONDS = 50.0  # how often the TV's picture is kept from going off
 DAYS = ("astelehena", "asteartea", "asteazkena", "osteguna", "ostirala", "larunbata", "igandea")
@@ -169,9 +175,13 @@ def setup(
     scratch = tempfile.TemporaryDirectory(prefix="atalaya-songs-") if demo else None
     photos = Path(scratch.name) if scratch else folder / "photos"
     photos.mkdir(exist_ok=True)
+    drawings = Path(scratch.name) / "art" if scratch else folder / "art"
     build, page = guests_page(static_dir)
     for left in photos.glob("*.jpg"):  # sent, and never read into a song
         if left.name not in songs.used_photos():
+            left.unlink(missing_ok=True)
+    for left in drawings.glob("*.webp"):  # of a song that is no longer here
+        if left.stem.removesuffix("-s") not in songs.used_art():
             left.unlink(missing_ok=True)
     jobs: set[asyncio.Task[None]] = set()
     reading = asyncio.Semaphore(3)
@@ -185,6 +195,8 @@ def setup(
     beside = Beside(None if demo else folder)
     recordings = audio.Audio()
     directory = catalog.Catalog()
+    web_pages = pages.Pages()
+    sent = asyncio.Semaphore(1)  # one run of the agent at a time
     screens: set[asyncio.Task[None]] = set()  # the one that looks after the TV, if any
 
     async def stop(_app: web.Application) -> None:
@@ -230,9 +242,37 @@ def setup(
     # ---- chords for the songs that have none -----------------------------------------------------
 
     changed, unheard, discover = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    unsung, undrawn = asyncio.Event(), asyncio.Event()
 
     def on_stage(song: dict[str, Any]) -> bool:
         return (live.state or {}).get("song") == song["id"]
+
+    def give(song: dict[str, Any], found: list[dict[str, Any]], *, explicit: bool = False) -> None:
+        """A song without chords gets the best of what was found, if it is surely its own."""
+        if sounds(song) or on_stage(song) or (song.get("offered") and not explicit):
+            return
+        if best := sources.best_of(found):
+            songs.play(song, best)
+
+    async def over_links(song: dict[str, Any], links: list[catalog.Link]) -> list[dict[str, Any]]:
+        sheets = await web_pages.sheets([one for one in links if "via" not in one][:MOST_PAGES], song)
+        return await asyncio.to_thread(sources.over, song, sheets)
+
+    async def published(song: dict[str, Any], title: str = "") -> tuple[list[dict[str, Any]], list[catalog.Link], bool]:
+        """What the chord sites have of a song: the sheets over its words, all the links, and whether all answered."""
+        links, complete = await directory.find(title or song["title"], song["author"])
+        return await over_links(song, links), links, complete
+
+    async def look_online(song: dict[str, Any], *, explicit: bool = False) -> None:
+        """Compare a snapshot with what is published: an edit or a deletion meanwhile wins the race."""
+        rev, named = song["rev"], (song["title"], song["author"])
+        found, links, complete = await published(deepcopy(song))
+        if songs.find(song["id"]) is not song or named != (song["title"], song["author"]):
+            return
+        beside.record(song, links, complete)
+        if song["rev"] == rev:
+            beside.put(song, found, "web")
+            give(song, found, explicit=explicit)
 
     async def play(song: dict[str, Any], *, explicit: bool = False) -> None:
         """Compare a snapshot. An edit, a deletion or a song starting on stage wins the race."""
@@ -241,13 +281,14 @@ def setup(
         try:
             async with searching:
                 found = await sources.search(library, deepcopy(song), others=list(songs.songs))
-            if song["rev"] != rev or songs.find(song["id"]) is not song:
-                return
-            if on_stage(song) and not sounds(song):
-                return
-            beside.put(song, found)
-            if not sounds(song) and (explicit or not song.get("offered")) and (best := sources.best_of(found)):
-                songs.play(song, best)
+                if song["rev"] != rev or songs.find(song["id"]) is not song:
+                    return
+                if on_stage(song) and not sounds(song):
+                    return
+                beside.put(song, found)
+                give(song, found, explicit=explicit)
+                if not sounds(song) and (notify or explicit):  # somebody waits for them
+                    await look_online(song, explicit=explicit)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             log.warning("a song could not be matched: %s", error)
         finally:
@@ -295,11 +336,91 @@ def setup(
             for song in sorted(songs.ready(), key=sounds):
                 if not beside.needs_links(song) or song["title"] == "Sin título" or not songs.find(song["id"]):
                     continue
-                title, author = song["title"], song["author"]
-                links, complete = await directory.find(title, author)
-                if songs.find(song["id"]) is song and (title, author) == (song["title"], song["author"]):
-                    beside.record(song, links, complete)
+                await look_online(song)
                 await asyncio.sleep(PAUSE_SECONDS)
+
+    def merged(*found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Sheets from several places, each page once, the one that covers most first."""
+        every = {(one["url"] or one["source"], one["count"]): one for some in reversed(found) for one in some}
+        return sorted(every.values(), key=lambda one: -one["fit"])[: sources.MOST + 2]
+
+    async def seek_sheets(
+        song: dict[str, Any], title: str = ""
+    ) -> tuple[list[dict[str, Any]], list[catalog.Link], str]:
+        """The agent looks for a song all over the web: the sheets over its words, other pages and what it says."""
+        async with sent:
+            sheets, links, note = await agent.chords(assistant, directory, web_pages, song, title)
+        return await asyncio.to_thread(sources.over, song, sheets), links, note
+
+    async def send_agent() -> None:
+        """For the songs no site gives chords of, the agent goes further: one at a time, once, and only with what a
+        plan has to spare."""
+        accounts.sparing.set(True)  # of this task alone
+        missed: set[str] = set()  # they go last: one that cannot be looked for must not keep the rest waiting
+        while True:
+            await awakened(unsung)
+            await asyncio.sleep(AGENT_SECONDS)
+            for song in sorted(songs.ready(), key=lambda one: one["id"] in missed):
+                if sounds(song) or song.get("offered") or on_stage(song) or song["title"] == "Sin título":
+                    continue
+                if beside.needs_links(song) or not beside.unsought(song):
+                    continue
+                rev = song["rev"]
+                try:
+                    found, _, note = await seek_sheets(deepcopy(song))
+                except (ai.AssistantError, TimeoutError) as error:
+                    log.info("the agent cannot look for songs now: %s", error)
+                    missed.add(song["id"])
+                    break
+                if songs.find(song["id"]) is not song or song["rev"] != rev:
+                    continue
+                log.info("the agent looked for a song: %d sheets. %s", len(found), note)
+                beside.sought(song)
+                if found:
+                    beside.put(song, found, "web")
+                    give(song, found)
+                await asyncio.sleep(AGENT_SECONDS)
+
+    # ---- a picture for each song -----------------------------------------------------------------
+
+    drawing: set[str] = set()  # the songs whose picture is being made
+    undrawable: dict[str, str] = {}  # why one that was asked for could not be
+
+    async def picture(song: dict[str, Any]) -> None:
+        drawing.add(song["id"])
+        try:
+            async with sent:
+                raw = await art.draw(assistant.agents, song)
+            name = await asyncio.to_thread(art.keep, raw, drawings)
+            if songs.find(song["id"]) is not song:
+                art.remove(name, drawings)
+                return
+            if old := song.get("art"):
+                art.remove(old, drawings)
+            song["art"] = name
+            songs.save()
+        finally:
+            drawing.discard(song["id"])
+
+    async def draw_around() -> None:
+        """The songs of the book, a few a day: a picture takes some of the plan's week. The rest are drawn when somebody
+        asks for it, and whoever takes a picture out wants none."""
+        accounts.sparing.set(True)
+        missed: set[str] = set()
+        while True:
+            await awakened(undrawn)
+            for song in sorted(songs.chosen(), key=lambda one: one["id"] in missed):
+                if "art" in song or songs.find(song["id"]) is not song:
+                    continue
+                await asyncio.sleep(DRAW_SECONDS)
+                if not art.able(assistant) or art.lately(drawings) >= DRAWN_A_DAY:
+                    break
+                try:
+                    await picture(song)
+                except (AgentError, OSError, ValueError) as error:
+                    log.info("no picture for the songbook now: %s", error)
+                    missed.add(song["id"])
+                    break
 
     async def hear_around() -> None:
         """A recording for each song that never had one. Whoever takes it out wants none."""
@@ -328,11 +449,11 @@ def setup(
                 await asyncio.sleep(REST_SECONDS)
 
     async def go_out(_app: web.Application) -> None:
-        songs.watchers += [changed.set, unheard.set, discover.set]
-        discover.set()
-        changed.set()
-        unheard.set()
-        screens.update(asyncio.create_task(keep_on(work)) for work in (look_around, find_links, hear_around))
+        for event in (changed, unheard, discover, unsung, undrawn):
+            songs.watchers.append(event.set)
+            event.set()
+        works = (look_around, find_links, hear_around, send_agent, draw_around)
+        screens.update(asyncio.create_task(keep_on(work)) for work in works)
 
     if outside and not demo:
         app.on_startup.append(go_out)
@@ -407,6 +528,9 @@ def setup(
             "ai": assistant.enabled,
             "tips": {song["id"]: count for song in songs.songs if (count := tips_of(song))},
             "playing": live.playing,
+            "drawing": sorted(drawing),
+            "undrawn": undrawable,
+            "draws": art.able(assistant),
             "references": {s["id"]: len(links) for s in songs.songs if (links := references(s))},
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
@@ -758,13 +882,14 @@ def setup(
         return now
 
     async def look_for_chords(request: web.Request) -> web.Response:
-        """Keep catalogue links separate from arrangements supplied by the library or pasted here."""
+        """{song, words?, web?} or {text, url?}: what others have written for a song, over its words as they are being
+        edited; with `web`, the agent looks further. The pages that could not be read here are given as links."""
         _same_origin(request)
         song, body = need(request), await _object(request)
         now, asked = as_edited(song, body), words(body.get("words"), 120)
         title = asked or now["title"]
         links = references(now) if not asked else []
-        complete = beside.complete(now)
+        complete, note = beside.complete(now), ""
         if body.get("web") is True:
             spend(request)
         async with searching:
@@ -783,25 +908,77 @@ def setup(
                 raise web.HTTPBadRequest(text="Pega también el texto con tus acordes para asociar la fuente.")
             else:
                 found = await sources.search(library, deepcopy(now), asked, others=list(songs.songs))
-                if outside and (asked or body.get("refresh") or (not found and not links and beside.needs_links(now))):
-                    fresh, complete = await directory.find(title, now["author"])
-                    links = fresh if complete else list({one["url"]: one for one in [*fresh, *links]}.values())
-                    if (
-                        not asked
-                        and (now["title"], now["author"]) == (song["title"], song["author"])
-                        and songs.find(song["id"])
-                    ):
+                if outside and (asked or body.get("refresh") or beside.needs_links(now)):
+                    fresh, links, complete = await published(deepcopy(now), title)
+                    found = merged(found, fresh)
+                    if (title, now["author"]) == (song["title"], song["author"]) and songs.find(song["id"]):
                         beside.record(song, links, complete)
-                if body.get("web") is True:
-                    try:
-                        more = await catalog.web_links(assistant, title, now["author"])
-                        links = list({one["url"]: one for one in [*links, *more]}.values())
-                    except ai.AssistantError:
-                        complete = False
+                elif outside:  # they were looked for not long ago
+                    found = merged(found, await over_links(deepcopy(now), links))
+        if body.get("web") is True:  # its own turn: it takes a while, and the rest must not wait for it
+            try:
+                fresh, more, note = await seek_sheets(deepcopy(now), title)
+                found = merged(found, fresh)
+                links = list({one["url"]: one for one in [*links, *more]}.values())
+            except (ai.AssistantError, TimeoutError) as error:
+                log.warning("the agent could not look for a song: %s", error)
+                complete = False
+        read = {one["url"] for one in found}
+        links = [one for one in links if one["url"] not in read]
         for one in found:
             told = compare(now, one["sections"])
             one["same"] = told["same"] if told["seen"] else None
-        return web.json_response({"ok": True, "found": found, "links": links, "complete": complete}, headers=PRIVATE)
+        told = {"ok": True, "found": found, "links": links, "complete": complete, "note": note}
+        return web.json_response(told, headers=PRIVATE)
+
+    async def set_picture(request: web.Request) -> web.Response:
+        """{draw: true}: a picture for a song, another if it has one; {draw: false}: none. An image: that one."""
+        _same_origin(request)
+        song = need(request)
+        if request.content_type.startswith("image/"):
+            try:
+                name = await asyncio.to_thread(art.keep, await _raw(request, reader.LIMIT), drawings)
+            except (OSError, ValueError) as error:
+                raise web.HTTPBadRequest(text="No se puede abrir esa imagen") from error
+            if old := song.get("art"):
+                art.remove(old, drawings)
+            song["art"] = name
+            songs.save()
+            return reply(request)
+        body = await _object(request)
+        if body.get("draw") is not True:
+            if old := song.get("art"):
+                art.remove(old, drawings)
+            song["art"] = None
+            songs.save()
+            return reply(request)
+        if not song["sections"] or song.get("pending"):
+            raise web.HTTPConflict(text="Escribe primero la letra")
+        if song["id"] not in drawing:
+            drawing.add(song["id"])
+            undrawable.pop(song["id"], None)
+
+            async def work() -> None:
+                try:
+                    await picture(song)
+                except (AgentError, OSError, ValueError) as error:
+                    log.info("a song could not be drawn: %s", error)
+                    undrawable[song["id"]] = "No se pudo dibujar ahora. Hace falta tu cuenta de ChatGPT con sitio."
+
+            job = asyncio.create_task(work())
+            jobs.add(job)
+            job.add_done_callback(jobs.discard)
+        return reply(request)
+
+    async def show_picture(request: web.Request) -> web.StreamResponse:
+        """Outside the house, only while the link is open."""
+        name, _, small = request.match_info["name"].partition("-")
+        inside = (access := request.app.get(ACCESS)) is None or not access.outside(request)
+        path = drawings / f"{name}{'-s' if small else ''}.webp"
+        if not (inside or songs.shared()) or not path.exists():
+            raise web.HTTPNotFound()
+        headers = {"Cache-Control": "private, max-age=2592000, immutable", "Content-Type": "image/webp"}
+        return web.FileResponse(path, headers=headers)
 
     async def look_at_tips(request: web.Request) -> web.Response:
         """{song, no?}: what others' chords say of the ones a song has now; `no` are the marks of what whoever
@@ -1300,9 +1477,11 @@ def setup(
             web.post(BASE + "/{song:[0-9a-f]{12}}/play", think_again),
             web.post(BASE + "/{song:[0-9a-f]{12}}/chords", look_for_chords),
             web.post(BASE + "/{song:[0-9a-f]{12}}/tips", look_at_tips),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/art", set_picture),
             web.post(BASE + "/{song:[0-9a-f]{12}}/audio", look_for_audio),
             web.put(BASE + "/{song:[0-9a-f]{12}}/audio", set_audio),
             web.get("/cancionero", public_page),
+            web.get("/cancionero/art/{name:[0-9a-f]{24}(-s)?}.webp", show_picture),
             web.post("/api/songbook", public_book),
             web.post("/api/songbook/live", public_live),
             web.post("/api/songbook/ask", public_ask),

@@ -1,7 +1,7 @@
-// The drawing on a song's card: a stave that waves over a colour with a few notes on it, its own for each song and
-// always the same. Drawn here, so that a photographed sheet or a song only written look alike in the list.
+// The picture of a song: the one drawn for it (songs/art.py) or, until it has one, a stave that waves over a colour
+// with a few notes on it, its own for each song and always the same. In the app, on the phones and on the TV.
 
-import { html } from "../vendor/preact-htm.js";
+import { html, useState } from "../vendor/preact-htm.js";
 
 // Two colours of the ground, the lines, and the notes: the book's greens and reds, and others that go with them.
 const INKS = [
@@ -36,7 +36,12 @@ function draw(id) {
   return { ink, lines: [-2, -1, 0, 1, 2].map((line) => wave(line * GAP)).join(""), notes };
 }
 
-export function SongCover({ id }) {
+/** `large` for the TV. The address is relative: in Home Assistant the app is not at the root of its host. */
+export function SongCover({ id, art = null, large = false }) {
+  const [lost, setLost] = useState(null); // one that did not arrive
+  if (art && lost !== art) {
+    return html`<img class="song-cover" src=${`cancionero/art/${art}${large ? "" : "-s"}.webp`} alt="" width="3" height="2" loading="lazy" decoding="async" draggable=${false} onError=${() => setLost(art)} />`;
+  }
   if (!drawn.has(id)) drawn.set(id, draw(id));
   const { ink: [light, deep, line, note], lines, notes } = drawn.get(id);
   return html`<svg class="song-cover" viewBox=${`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" style=${{ background: `linear-gradient(120deg, ${light}, ${deep})` }}>

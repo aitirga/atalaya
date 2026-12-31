@@ -9,7 +9,7 @@ import { chordsOf, countDoubts, keyOf, showChord } from "../../songbook/model.js
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
-import { SongCover } from "../song-cover.js";
+import { SongCover } from "../../songbook/cover.js";
 import { toast } from "../store.js";
 import { foreseeBook } from "../songs-queue.js";
 import { forget, resume } from "../songs-saver.js";
@@ -54,7 +54,7 @@ export async function songsApi(path = "", method = "GET", data, leaving = false)
 }
 
 /** Any photo of the phone as a JPEG of a sensible size: HEIC too, which only the phone itself can open. */
-async function shrink(file) {
+export async function shrink(file) {
   try {
     const picture = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, PHOTO_SIDE / Math.max(picture.width, picture.height));
@@ -214,13 +214,14 @@ function WriteSheet({ onClose, onCreate }) {
 
 // ---- the songs ------------------------------------------------------------------------------------
 
-function SongCard({ song, line, query, notation, inside, repeated, playing, references, tips, onOpen, onBook, onRetry, onRemove }) {
+function SongCard({ song, line, query, notation, inside, repeated, playing, drawing, references, tips, onOpen, onBook, onDraw, onRetry, onRemove }) {
   const ready = !song.pending && (song.sections.length > 0 || !song.failed);
   const [hold, menu] = useStripMenu(ready && [
     { id: "book", label: inside ? "Quitar del cancionero" : "Poner en el cancionero", icon: inside ? "x" : "plus", place: inside ? "Sigue en Canciones" : "Al final", run: onBook },
     { id: "open", label: "Abrir", icon: "pen", place: "Letra y acordes", run: () => { onOpen(); location.hash = `${HOME}/${song.id}`; } },
+    onDraw && { id: "draw", label: song.art ? "Dibujar otra" : "Dibujar la canción", icon: "sparkles", place: "Lo que cuenta la letra", run: onDraw },
     { id: "remove", label: "Eliminar la canción", icon: "trash", place: "Se puede recuperar", run: onRemove },
-  ]);
+  ].filter(Boolean));
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
@@ -238,7 +239,7 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, refe
     </div>`;
   }
   return html`<article class="card sc-card" data-song=${song.id} ...${hold}>
-    <${SongCover} id=${song.id} />
+    <${SongCover} id=${song.id} art=${song.art} />
     <a class="sc-open" draggable=${false} aria-haspopup="menu" href=${`${HOME}/${song.id}`} onClick=${onOpen}><${SongWords} song=${song} line=${line} query=${query} /></a>
     <span class="sg-tags">
       ${repeated && html`<span class="sg-tag warn">Repetida</span>`}
@@ -249,6 +250,7 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, refe
       ${tips > 0 && html`<span class="sg-tag warn">${tips === 1 ? "1 propuesta" : `${tips} propuestas`}</span>`}
       ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
       ${song.asked && html`<span class="sg-tag">Pedida</span>`}
+      ${drawing && html`<span class="sg-tag quiet">Dibujando…</span>`}
     </span>
     <button type="button" class="sc-in" aria-pressed=${String(inside)} aria-label=${inside ? `Quitar ${song.title} del cancionero` : `Poner ${song.title} en el cancionero`} title=${inside ? "En el cancionero" : "Poner en el cancionero"} onClick=${onBook}><${Icon} name=${inside ? "check" : "plus"} /></button>
     ${menu}
@@ -357,7 +359,8 @@ function Library({ data, act, setData, remove }) {
     shelf.name = search ? `«${search.trim()}»` : FILTERS.find((item) => item.value === filter).label;
   };
   const outside = search.trim().length > 2; // what is written may be a song that is not here
-  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} references=${data.references?.[song.id] || 0} tips=${data.tips?.[song.id]}
+  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} drawing=${data.drawing?.includes(song.id)} references=${data.references?.[song.id] || 0} tips=${data.tips?.[song.id]}
+    onDraw=${data.draws ? () => act(`/${song.id}/art`, "POST", { draw: true }) : null}
     onOpen=${open}
     onBook=${() => (book.songs.includes(song.id) ? dropSong(song, book, act) : act("/book", "PUT", { add: [song.id] }))}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
@@ -447,7 +450,7 @@ export function Songbook() {
     if (answer) toast(`Eliminada: ${song.title}`, { label: "Deshacer", run: () => act(`/${song.id}/back`, "POST", {}) });
     return answer;
   }, []);
-  const reading = data?.playing.length > 0 || data?.songs.some((song) => song.pending); // or their chords are on their way
+  const reading = data?.playing.length > 0 || data?.drawing?.length > 0 || data?.songs.some((song) => song.pending); // or their chords are on their way
   useEffect(() => {
     if (!reading) return;
     const timer = setInterval(load, 2000);
@@ -479,6 +482,7 @@ export function Songbook() {
       kept=${song}
       ai=${data.ai}
       playing=${data.playing.includes(song.id)} references=${data.references?.[song.id] || 0}
+      pictures=${data.drawing && { draws: data.draws, drawing: data.drawing, undrawn: data.undrawn }} act=${act}
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
       onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = back))}

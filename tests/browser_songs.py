@@ -1,6 +1,7 @@
 """Opt-in browser checks for Ensayo (just probar-ensayo). Use simulated inputs and silent output."""
 
 import asyncio
+import io
 import json
 import wave
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ from atalaya_server.app import create_app
 from atalaya_server.assistant_routes import ASSISTANT, TOOLBOX
 from atalaya_server.demo import DemoHub
 from atalaya_server.tools import Toolbox
+from PIL import Image
 from playwright.async_api import async_playwright, expect
 
 WEB = Path(__file__).resolve().parents[1] / "atalaya" / "web"
@@ -3097,5 +3099,119 @@ async def test_roland_selection_is_explicit_remembered_and_stops_on_disconnect(h
             await expect(page.get_by_role("button", name="Escuchar A", exact=True)).to_be_visible()
             await expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text("desconectado")
             await expect_closed(page, 2)
+        finally:
+            await browser.close()
+
+
+def painted(color="teal"):
+    raw = io.BytesIO()
+    Image.new("RGB", (900, 600), color).save(raw, "PNG")
+    return raw.getvalue()
+
+
+# Where a part is, between the bar at the top and the dock at the foot; still when it is where it has to be.
+IN_SIGHT = """async (part) => {
+    const box = () => document.querySelector(`.bk-song [data-section="${part}"]`).getBoundingClientRect();
+    for (let last = NaN, same = 0; same < 4; last = box().top) {
+        await new Promise((done) => setTimeout(done, 80));
+        same = box().top === last ? same + 1 : 0;
+    }
+    return box().top >= document.querySelector(".bk-bar").getBoundingClientRect().bottom - 1 && box().top < innerHeight * 0.6;
+}"""
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+async def test_a_guests_phone_keeps_up_with_what_is_sung(house, engine):
+    words = [f"la la la número {n}" for n in range(1, 9)]
+    lines = [{"text": text, "chords": []} for text in words]
+    song = house.store.add(
+        {
+            "title": "La canción larga",
+            "sections": [
+                {"kind": "verse", "lines": lines},
+                {"kind": "chorus", "lines": [{"text": f"leloa {text}", "chords": []} for text in words]},
+                {"kind": "verse", "lines": [{"text": f"otra {text}", "chords": []} for text in words]},
+                {"kind": "chorus", "lines": []},
+            ],
+        }
+    )
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(viewport={"width": 390, "height": 700}, service_workers="block")
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        home = house.url.split("/#")[0]
+
+        async def lead(**state):
+            answer = await page.request.post(f"{home}/api/songs/live", data=state, headers={"Origin": home})
+            assert answer.ok, await answer.text()
+
+        try:
+            await lead(on=True)
+            told = await (await page.request.get(f"{home}/api/songs")).json()
+            await page.goto(f"{home}/cancionero#{told['share']['url'].split('#')[1]}")
+            await expect(page.locator(".bk-coming")).to_contain_text("Hurrengoa")
+            await lead(song=song["id"])
+            await expect(page.locator(".bk-song h1, .bk-head h1")).to_contain_text("La canción larga")
+            # A chorus sung again is written again, and nobody is offered another song while this one is sung.
+            await expect(page.get_by_text("leloa la la la número 1", exact=True)).to_have_count(2)
+            await expect(page.locator(".bk-next")).to_have_count(0)
+            for part in (1, 3, 2):
+                await lead(section=part)
+                await expect(page.locator(f".bk-song [data-section='{part}'].now")).to_have_count(1)
+                assert await page.evaluate(IN_SIGHT, part), part
+            # Whoever looks somewhere else is left there, with a way back.
+            await page.mouse.move(180, 300)
+            await page.mouse.wheel(0, -4000)
+            back = page.get_by_role("button", name="Hemen goaz")
+            await expect(back).to_be_visible()
+            assert await page.evaluate("scrollY") < 5
+            await back.click()
+            assert await page.evaluate(IN_SIGHT, 2)
+            await expect(back).to_have_count(0)
+            # And it can be told to stay still.
+            await page.locator(".bk-bar button").last.click()
+            await page.get_by_role("group", name="Berez jarraitu").get_by_role("button", name="Ez").click()
+            await page.evaluate("scrollTo(0, 0)")
+            await lead(section=3)
+            await expect(page.locator(".bk-song [data-section='3'].now")).to_have_count(1)
+            await page.wait_for_timeout(500)
+            assert await page.evaluate("scrollY") < 5
+            assert not errors
+        finally:
+            await browser.close()
+
+
+async def test_the_picture_of_a_song_is_drawn_changed_and_taken_out(house, tmp_path):
+    agents = house.assistant.agents
+    draw = AsyncMock(return_value=Answer("done", pictures=[painted()]))
+    agents.clients["codex"] = SimpleNamespace(folder=tmp_path / "codex", run=draw)
+    agents.status["codex"], agents.owner["codex"] = Status("ready"), "person.ana"
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(viewport={"width": 390, "height": 844}, service_workers="block")
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            await page.goto(house.url)
+            await page.get_by_role("button", name="Editar canción").click()
+            await page.get_by_role("button", name="Dibujo de la canción").click()
+            sheet = page.get_by_role("dialog", name="Dibujo de la canción")
+            await expect(sheet.locator("svg.song-cover")).to_be_visible()
+            await sheet.get_by_role("button", name="Dibujarla").click()
+            picture = sheet.locator("img.song-cover")
+            await expect(picture).to_be_visible()
+            assert draw.await_args.args[0].draws
+            first = await picture.get_attribute("src")
+            own = tmp_path / "own.png"
+            own.write_bytes(painted("red"))
+            await sheet.locator("input[type=file]").set_input_files(own)
+            await expect(picture).not_to_have_attribute("src", first)
+            await expect(picture).to_have_js_property("naturalWidth", 1080)
+            await sheet.get_by_role("button", name="Quitarla").click()
+            await expect(sheet.locator("svg.song-cover")).to_be_visible()
+            assert house.store.find(house.song["id"])["art"] is None and not errors
         finally:
             await browser.close()

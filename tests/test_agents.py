@@ -383,6 +383,10 @@ for line in sys.stdin:
         say({"turn": {}})
         if params["input"][0]["text"] == "limit":
             out({"method": "turn/completed", "params": {"turn": {"status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}}}}); continue
+        if params["input"][0]["text"] == "draw":
+            home = os.path.join(os.environ["CODEX_HOME"], "generated_images", "t"); os.makedirs(home); copy = os.path.join(home, "a.png"); open(copy, "w").close()
+            able = "image_generation" not in sys.argv
+            out({"method": "item/completed", "params": {"item": {"type": "imageGeneration", "result": "cGFpbnRlZA==" if able else "", "savedPath": copy}}})
         out({"method": "item/completed", "params": {"item": {"type": "webSearch"}}})
         out({"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": json.dumps({"ok": refused and web and "outputSchema" in params})}}})
         out({"method": "turn/completed", "params": {"turn": {"status": "completed"}}})
@@ -407,9 +411,32 @@ async def test_codex_runs_with_every_permission_refused(tmp_path):
     assert (answer.text, answer.searches) == ('{"ok": true}', 1)
     with pytest.raises(Exhausted):
         await client.run(Ask("i", [{"text": "limit"}], "gpt-6.3-astra"))
+    drawn = await client.run(Ask("i", [{"text": "draw"}], "gpt-6.3-astra", draws=True))
+    assert drawn.pictures == [b"painted"]
+    assert not list((client.folder / "generated_images").iterdir())  # its own copy is not left behind
+    assert not (await client.run(Ask("i", [{"text": "draw"}], "gpt-6.3-astra"))).pictures  # only when it is asked to
     shown = {}
     assert await client.login(shown.update, asyncio.get_running_loop().create_future())
     assert shown["code"] == "AB-1"
+
+
+async def test_only_codex_draws_and_only_for_its_owner(tmp_path):
+    agents = await plans(tmp_path, claude=["no"], codex=["done", "done"])
+    assert (await agents.draw("i", "a cat", "music", 20)).text == "done"
+    asked = agents.clients["codex"].asked[0]
+    assert asked.draws and asked.model == "gpt-6.3-astra" and not agents.clients["claude"].asked
+
+    async def somebody():
+        return "person.leo"
+
+    mark = asking.set(somebody)
+    with pytest.raises(AgentError):
+        await agents.draw("i", "a cat", "music", 20)
+    asking.reset(mark)
+    agents.clients["codex"].state = "signed_out"
+    await agents.check()
+    with pytest.raises(AgentError):
+        await agents.draw("i", "a cat", "music", 20)
 
 
 # -- Settings ----------------------------------------------------------------------------------------------

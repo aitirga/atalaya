@@ -1358,12 +1358,22 @@ print or to follow on a phone.
   70% of the words alone. Unmatched verses stay blank. The editor credits the source and links to the PDF page.
   At startup, unreviewed generated arrangements are removed, including from the trash and undo history.
   User edits, deliberate removals and the song on stage are protected from automatic replacement.
-- **Buscar acordes** previews the matches over your words. It also shows title matches from EuskalTab, Acords
-  Català, LaCuerda and AcordesWeb separately, ranked by artist. The catalogues get title queries only.
-  Missing results are checked daily, successful searches weekly, incomplete ones after an hour.
-  The optional paid web search only returns links. Open a source, copy its words with their chords and
+- **Buscar acordes** previews the matches over your words. Title matches from EuskalTab, Acords Català, LaCuerda
+  and AcordesWeb are opened where the site's `robots.txt` allows it, PDF songbooks included, and only the chords
+  that fall on your own words are kept: each result says how much of your words it covers. Verses sung alike share the
+  chords of the one that has them. The catalogues get title queries only. Missing results are checked daily,
+  successful searches weekly, incomplete ones after an hour.
+- **Que lo busque el agente** asks the connected ChatGPT or Claude account (or the API key without one) to look all
+  over the web: other titles, songbooks and blogs. It takes about a minute. The agent only finds and checks pages;
+  it never writes chords. What Atalaya cannot open is left as a link: open it, copy its words with their chords and
   come back: **Pegar lo copiado** puts them over your words with the source credited. Check the alignment and key,
-  then accept or undo. **Con fuente** filters credited arrangements.
+  then accept or undo. **Con fuente** filters credited arrangements. Songs still without chords are looked for this
+  way by themselves, once every 90 days, and only while the account has at least a quarter of its week left.
+- **Pictures**: each song can have one, drawn by Codex with the owner's ChatGPT account from the title and the first
+  lines, or one of your own: **Dibujo**, in the song's tools, draws it, draws another, takes yours or removes it. It is on
+  the song's card, on the phones and on the TV. The songs of the current book are drawn by themselves, up to five a
+  day and only with a quarter of the week left. The API key never pays for one. They are kept in `/data/songs/art`, and
+  outside the house they are only given while the songbook's link is open.
 - **Proposals**: the chords somebody has put are compared with those versions, in the song's own key, and what is
   different is offered one line at a time, as it is and as it would be: a chord that is missing, another chord, or the
   verses with none. Nothing changes until it is said yes to, and what gets a no is not offered again. A chord that can be
@@ -1378,7 +1388,7 @@ print or to follow on a phone.
   chords). The search looks in the title, the author and the words, without
   accents and with a letter wrong, and shows the line it found. **Elegir
   canciones**, in Cancioneros, has them all to tap. **Repetidas** shows each song that is here twice beside its fullest copy, says which verses only the other has, and keeps the one chosen; the other goes to «Eliminadas hace poco». Holding a song, there or in the list, takes it out of the
-  book, opens it or deletes it. Each card has a drawing of its own; the photographed sheet is in the song. A song opened from a list has the ones before and
+  book, opens it or deletes it. Each card has a drawing of its own, or its picture; the photographed sheet is in the song. A song opened from a list has the ones before and
   after it a tap away («3 de 29»), and coming back finds the list as it was left.
 - **Nothing is lost**: a song deleted can be brought back for 30 days, from the notice or from
   «Eliminadas hace poco». Reading a photo again keeps what the song said before, to change
@@ -1450,6 +1460,10 @@ print or to follow on a phone.
   any time; the same one can go on for 24 hours more, and change between the words alone and
   with the chords. With `public_host` set it works from any network; without it, on the
   home's Wi-Fi only. Only somebody the house recognises can make one.
+- **On a guest's phone**, while somebody leads: the song is written whole, a repeated chorus with its words again, and
+  the page moves by itself to the part being sung. Whoever moves it with a finger is left there, and **Hemen goaz**
+  goes back. **Berez jarraitu**, in the letter's settings, keeps it still. Between songs it shows the next one with its
+  picture, and what comes after it.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
   on every phone with the QR and on the TV, whole; the part being sung stands out while the
@@ -1485,7 +1499,7 @@ print or to follow on a phone.
   the song lasts (its recording's, if it has one), faster or slower for each song and device,
   and waits when a finger moves the page.
 - **Following whoever plays**: with «Me sigue» the iPad on the piano listens, and keeps what is
-  being played in sight; the part being sung stands out on the phones and the TV, which do not move. It
+  being played in sight; the part being sung stands out on the phones, which go to it, and on the TV, which shows the whole song. It
   goes on from song to song until it is stopped. It looks at how the chords follow one another, not at each one:
   the tone may be any (the piano's transpose button too), and so may the pace. It is right about the area, not
   the exact word. Verses with the same chords cannot be told apart, so if one is left out or sung twice, or

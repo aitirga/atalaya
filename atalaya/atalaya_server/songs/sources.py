@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .music import clean_song, from_text, plain, read_chord, shift_chord, sounds, words
-from .tune import key_of, lay, names_of
+from .tune import key_of, lay, names_of, spread
 
 log = logging.getLogger(__name__)
 
@@ -395,6 +395,12 @@ def pasted(text: str, url: str = "") -> Found | None:
 # ---- looking for them ---------------------------------------------------------------------------------
 
 
+def _covered(sections: list[dict[str, Any]]) -> float:
+    """How many of the lines that are sung have chords."""
+    sung = [bool(line["chords"]) for part in sections for line in part["lines"] if line["text"]]
+    return round(sum(sung) / len(sung), 2) if sung else 0.0
+
+
 def over(song: dict[str, Any], found: list[Found]) -> list[dict[str, Any]]:
     """What was found, over the words of the song, the one that suits them best first; the same chords once."""
     laid = []
@@ -411,6 +417,7 @@ def over(song: dict[str, Any], found: list[Found]) -> list[dict[str, Any]]:
             {
                 **told,
                 **put,
+                "full": _covered(spread(put["sections"])),
                 "chords": chords[:12],
                 "count": len(names_of(put)),
                 "match": _named(song["title"], one["title"]),
@@ -491,6 +498,14 @@ async def search(
     return await asyncio.to_thread(over, song, found)
 
 
+def _enough(one: dict[str, Any]) -> bool:
+    """Whether a sheet is surely the song's: most of its words, a good part of them with its title, or its title and
+    one verse, when the rest are sung to that same tune."""
+    if one["fit"] >= 0.7:
+        return True
+    return one["match"] >= 0.75 and (one["fit"] >= ENOUGH or one["fit"] >= 0.2 and one["full"] >= 0.7)
+
+
 def best_of(found: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Only apply substantial, attributed matches. Leave partial readings in the editor."""
     best = next(
@@ -498,8 +513,7 @@ def best_of(found: list[dict[str, Any]]) -> dict[str, Any] | None:
             one
             for one in found
             if one["source"]
-            and one["fit"] >= ENOUGH
-            and (one["fit"] >= 0.7 or one["match"] >= 0.75)
+            and _enough(one)
             and one["count"] >= 4
             and len(one["chords"]) >= 2
             and sum(bool(line["chords"]) for part in one["sections"] for line in part["lines"]) >= 2
@@ -510,7 +524,7 @@ def best_of(found: list[dict[str, Any]]) -> dict[str, Any] | None:
         return None
     return {
         "key": best["key"],
-        "sections": best["sections"],
+        "sections": spread(best["sections"]),
         "source": {"name": best["source"], "url": best["url"], "title": best["title"], "artist": best["artist"]},
     }
 

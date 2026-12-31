@@ -160,8 +160,12 @@ async def test_missing_books_do_not_block_household_sheets():
     found = await sources.search(sources.Library(None), ours, others=[ours, other])
     assert sources.best_of(found)["source"]["name"] == "Otra hoja de casa"
     assert not any(line["chords"] for line in found[0]["sections"][1]["lines"])
+    given = sources.best_of(found)["sections"]  # the verse the sheet does not write is sung to the same tune
+    assert all(line["chords"] for part in given for line in part["lines"])
     assert not await sources.search(sources.Library(None), ours, others=[{**other, "guess": "new"}])
-    assert not sources.best_of([{**found[0], "fit": 0.2}])
+    assert sources.best_of([{**found[0], "fit": 0.25, "full": 1.0}])  # one verse of four, with its title
+    assert not sources.best_of([{**found[0], "fit": 0.25, "full": 1.0, "match": 0.5}])
+    assert not sources.best_of([{**found[0], "fit": 0.25, "full": 0.4}])
     assert not sources.best_of([{**found[0], "count": 1}])
 
 
@@ -415,11 +419,19 @@ async def test_removing_attributed_chords_sticks_across_restart(house):
 
 
 def test_catalogue_links_are_ranked_by_artist_without_guessing_the_filename():
-    page = """<a href="/aj/">Alguien</a><li id='r000' lcd='R-1'><a href="javascript:">La gata</a></li>
-    <a href="/jd/">Julia Diaz</a><li id='r001' lcd='R-1'>La gata</li>
-    <script>var hds=['jd','aj'];var fns=['gata_2','la_gata'];</script>"""
-    links = catalog.ranked(catalog.lacuerda(page), ["la gata"], "Julia Díaz")
-    assert links[0]["url"] == "https://acordes.lacuerda.net/jd/gata_2"
+    page = """<tr><td>\n<a href="/aj/">Alguien</A></TD><td><ul class=b_main id=b_main0>
+    <li id='r000' lcd='R-1'><a href="javascript:">La gata</a></li></ul></td></tr>
+    <tr><td><a href="/jd/">Julia Diaz</A></TD><td><ul class=b_main id=b_main1>
+    <li id='r001' lcd='R-1'>Otra luna</li><li id='r002' lcd='R-1'>La gata</li></ul></td></tr>
+    <script>var hds=['jd','jd','aj'];var fns=[%s];</script>"""
+    for files in (
+        "'la_gata_2','otra_luna','la_gata'",
+        "'la_gata','otra_luna','la_gata_2'",
+    ):  # now one way, now the other
+        links = catalog.ranked(catalog.lacuerda(page % files), ["la gata"], "Julia Díaz")
+        assert [one["artist"] for one in links] == ["Julia Diaz", "Alguien"]
+        assert links[0]["url"].startswith("https://acordes.lacuerda.net/jd/la_gata")
+    assert not catalog.lacuerda(page % "'nada','nada','nada'")
     assert not catalog.ranked(links, ["Otra gata"], "Julia Díaz")
     assert catalog.variants("Agur Zuberoa (Nere etxea)") == ["agur zuberoa", "agur xiberua", "nere etxea", "nire etxea"]
     assert (
@@ -436,7 +448,9 @@ def test_failed_catalogue_preserves_links_and_does_not_forget_refusals(tmp_path)
     kept = beside.Beside(tmp_path)
     links = [catalog.link("Hojas", "https://hojas.example/1", "La gata")]
     kept.record(ours, links, True)
+    assert kept.needs_links(ours)  # nobody has read those pages yet
     kept.put(ours, [])
+    kept.put(ours, [], "web")
     kept.refuse(ours, ["one"])
     kept.record(ours, [], False)
     assert kept.links(ours) == links and not kept.needs_links(ours)

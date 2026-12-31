@@ -287,9 +287,9 @@ class Agents:
                 found.append(choice)
         return found
 
-    async def candidates(self, task: str) -> list[str]:
-        """The choices of a task that can answer whoever is asking."""
-        able = [choice for choice in self.order(task) if self.ready(split(choice)[0])]
+    async def candidates(self, task: str, among: list[str] | None = None) -> list[str]:
+        """The choices of a task, or those `among` which it has to be, that can answer whoever is asking."""
+        able = [choice for choice in among or self.order(task) if self.ready(split(choice)[0])]
         if sparing.get():
             able = [choice for choice in able if not self._spent(split(choice)[0], max(self.reserve, SPARE))]
         whose = asking.get()
@@ -323,6 +323,20 @@ class Agents:
         self.last[task] = {"choice": choice, "at": int(self.clock())}
         return answer
 
+    async def draw(self, instructions: str, text: str, task: str, seconds: float) -> Answer:
+        """A picture. Only Codex draws; AgentError when its plan cannot answer whoever is asking, or has no room."""
+        await self._settle()
+        mine = [choice for choice in (*self.order(task), ASTRA) if split(choice)[0] == "codex"]
+        if not mine or "codex" not in {split(choice)[0] for choice in await self.candidates(task, mine[:1])}:
+            raise AgentError("no plan can draw now")
+        return await self.ask(mine[0], task, Ask(instructions, [{"text": text}], "", seconds=seconds, draws=True))
+
+    async def _settle(self) -> None:
+        """The first look at the plans, when something is asked as Atalaya starts."""
+        if fresh := [name for name in self.owner if name in self.clients and self.status[name].state == "unknown"]:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.check(fresh), LOOK_SECONDS)
+
     async def respond(
         self, body: dict[str, Any], seconds: float, module: str, helpers: list[TurnTool] | None = None
     ) -> tuple[str, dict[str, Any]] | None:
@@ -335,9 +349,7 @@ class Agents:
             return None  # the chat, which gives its tools another way (Assistant.chat)
         # The chat never comes this way: what assistant_routes asks here is the photo of the gas meter.
         task = "papers" if module == "assistant_routes" else task_of(module)
-        if fresh := [name for name in self.owner if name in self.clients and self.status[name].state == "unknown"]:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self.check(fresh), LOOK_SECONDS)
+        await self._settle()
         for choice in await self.candidates(task):
             text = body.get("text") or {}
             ask = Ask(

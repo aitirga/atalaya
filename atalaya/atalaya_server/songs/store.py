@@ -407,6 +407,9 @@ class Songs:
     def used_photos(self) -> set[str]:
         return {photo for song in (*self.songs, *(one["song"] for one in self.trash)) for photo in song["photos"]}
 
+    def used_art(self) -> set[str]:
+        return {name for song in (*self.songs, *(one["song"] for one in self.trash)) if (name := song.get("art"))}
+
     # ---- the songbooks they came from ----------------------------------------------------------
 
     def batches(self, zone: Any) -> list[dict[str, Any]]:
@@ -602,6 +605,7 @@ class Songs:
             {
                 "key": song.get("key", "") if chords else "",
                 **{name: song[name] for name in ("id", "title", "author", "sections")},
+                "art": song.get("art"),
             }
             for song in self.listed()
         ]
@@ -618,7 +622,11 @@ class Songs:
             "songs": songs,
             # The rest of the house's songs, by their name and first words, to ask for one while it is sung live.
             "more": [
-                {"id": song["id"], "title": song["title"], "author": song["author"], "first": first_words(song)}
+                {
+                    **{name: song[name] for name in ("id", "title", "author")},
+                    "first": first_words(song),
+                    "art": song.get("art"),
+                }
                 for song in self.ready()
                 if song["id"] not in inside | hidden
             ]
