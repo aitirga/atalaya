@@ -239,6 +239,7 @@ a.sg-song:active { transform: scale(0.985); }
 .se-add .icon { width: 14px; height: 14px; }
 /* What a «(bis)» sings again, in lines of its own. */
 .se-bis { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: 600 13px var(--font); color: var(--text-3); }
+.se-add.extra { border-color: color-mix(in srgb, var(--sb-extra) 55%, transparent); color: var(--sb-extra); }
 .se-bis b { color: var(--sb-label); }
 .se-bis output { min-width: 4.4em; text-align: center; }
 .se-bis .round { font-size: 18px; }

@@ -16,7 +16,12 @@ export const KINDS = [
   { value: "bridge", label: "Zubia", icon: "wave" },
   { value: "intro", label: "Sarrera", icon: "play" },
   { value: "end", label: "Amaiera", icon: "stop" },
+  { value: "extra", label: "Esaldia", icon: "sparkles" },
 ];
+export const SPECIAL = "Berezia"; // the other name of something apart
+/** Something said or sung apart, or not at all: it is written in another colour, and neither the follower waits for it
+ * nor the band plays it. */
+export const isExtra = (section) => section.kind === "extra";
 export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Ahapaldia";
 export const MAX_NAME = 30;
 /** What a part is called: the name it was given, or what it is. */

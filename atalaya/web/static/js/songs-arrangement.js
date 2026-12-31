@@ -1,6 +1,6 @@
 // A rehearsal is separate from the printed sheet. The sheet supplies chords, never bar lengths.
 // One row per voice, one character per eighth, just like the small drum machine in the stand.
-import { readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
+import { isExtra, readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
 import { PATTERNS } from "./songs-rhythm.js";
 import { BASSES, METERS, STYLES, applyBase, arrangePart, maxSwing, strongCells, styleRows, stylesFor } from "./songs-styles.js";
 import { MIN_BPM, MAX_BPM } from "./songs-pulse.js";
@@ -124,6 +124,7 @@ export function sheetCues(song) {
   let unread = 0, count = 0, overflow = false;
   const parts = [];
   for (const [sectionIndex, section] of unfolded(song).sections.entries()) {
+    if (isExtra(section)) continue;
     const kind = Object.hasOwn(KINDS, section.kind) ? section.kind : "verse";
     counts[kind] = (counts[kind] || 0) + 1;
     const name = cleanName(section.name || "") || `${KINDS[kind]} ${counts[kind]}`;

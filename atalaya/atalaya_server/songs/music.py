@@ -16,13 +16,15 @@ import re
 import unicodedata
 from typing import Any
 
-KINDS = ("verse", "chorus", "bridge", "intro", "end")
+KINDS = ("verse", "chorus", "bridge", "intro", "end", "extra")
+EXTRA = "extra"  # something said or sung apart, or not at all
 LABELS = {
     "verse": "",
     "chorus": "Leloa",
     "bridge": "Zubia",
     "intro": "Sarrera",
     "end": "Amaiera",
+    "extra": "Esaldia",
 }  # in Basque, as the book
 NOTATIONS = ("english", "latin")
 
@@ -479,7 +481,7 @@ def inline_line(text: Any) -> dict[str, Any]:
 
 _HEADING = re.compile(
     r"\W*(?:(estribillo|coro|chorus|refr[aá]n|refrain|leloa|errepika|tornada)|(puente|bridge|zubia)|(intro\w*|sarrera)"
-    r"|(final|outro|coda|amaiera)|(?:estrofa|verso|verse|ahapaldia|strofa)\s*\d*)\s*\d*\W*",
+    r"|(final|outro|coda|amaiera)|(frase|esaldia|especial|berezia)|(?:estrofa|verso|verse|ahapaldia|strofa)\s*\d*)\s*\d*\W*",
     re.I,
 )
 

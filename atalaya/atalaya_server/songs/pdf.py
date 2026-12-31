@@ -23,7 +23,7 @@ import segno
 from fpdf import FPDF
 
 from . import covers
-from .music import LABELS, by_title, chord_label, folded, sung_again, unfolded
+from .music import EXTRA, LABELS, by_title, chord_label, folded, sung_again, unfolded
 
 A4 = (595.28, 841.89)
 FONTS = Path(__file__).parent / "fonts"
@@ -60,6 +60,7 @@ class Look:
     soft: Color = (112, 116, 128)
     chord: Color = (176, 36, 44)
     label: Color = (31, 107, 74)
+    extra: Color = (106, 69, 189)  # what may be left out
     gold: Color = (201, 151, 43)
     tint: Color = (237, 245, 240)  # the paper of a chorus
     festive: bool = True
@@ -72,6 +73,7 @@ LOOKS = {
         soft=(95, 95, 95),
         chord=(0, 0, 0),
         label=(60, 60, 60),
+        extra=(95, 95, 95),
         gold=(60, 60, 60),
         tint=(242, 242, 242),
         festive=False,
@@ -309,11 +311,23 @@ def set_sections(song: dict[str, Any], width: float, size: float, how: Setting) 
             rows += set_line(line, width - indent - (size * 0.5 if section["kind"] == "chorus" else 0), size, how)
         for row in rows:
             row.ops = [_shift(op, indent, 0) for op in row.ops]
+        extra = section["kind"] == EXTRA
+        if extra:
+            for row in rows:
+                row.ops = [
+                    (*op[:3], look.extra, *op[4:]) if op[0] == "text" and op[1] != "chord" else op for op in row.ops
+                ]
         if not rows:  # «Leloa»: sung again, not written again
             rows = [_here(label.upper(), indent * 0.42, width, size, look)]
         elif label:
             small = size * 0.72
-            rows.insert(0, Row(small * 1.5, [("text", "label", small, look.label, indent, small, label.upper())]))
+            rows.insert(
+                0,
+                Row(
+                    small * 1.5,
+                    [("text", "label", small, look.extra if extra else look.label, indent, small, label.upper())],
+                ),
+            )
         if section["kind"] == "chorus" and lines:  # on tinted paper, with a bar at its side
             air = size * 0.3
             rows[0] = Row(

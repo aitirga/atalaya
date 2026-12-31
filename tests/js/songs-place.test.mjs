@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Conductor } from "../../atalaya/web/static/js/songs-conductor.js";
 import { HOP } from "../../atalaya/web/static/js/songs-ear.js";
 import { Keys } from "../../atalaya/web/static/js/songs-keys.js";
+import { sheetCues } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { Place } from "../../atalaya/web/static/js/songs-place.js";
 import { notesOf, unfolded } from "../../atalaya/web/static/songbook/model.js";
 
@@ -144,4 +145,12 @@ test("the chord being played gets another name: what is in its place is what is 
   edited.goOn(place);
   assert.equal(edited.at.name, "Bbmaj7");
   assert.equal(edited.at.section, 1);
+});
+
+test("something apart is not waited for: the follower goes from the verse to the chorus, and the band has no bars for it", () => {
+  const phrase = { kind: "extra", lines: [line("eta orain denok batera", [0, "E"], [9, "B7"])] };
+  const place = new Place({ ...song, sections: [verse, phrase, chorus] }), keys = new Keys();
+  assert.ok(place.score.lines.every((one) => one.section !== 1));
+  assert.deepEqual(playing(place, keys, ["C", "Am", "F", "G", "Dm", "Bb", "Gm", "A7"]).slice(-2), [2, 2]);
+  assert.deepEqual(sheetCues({ ...song, sections: [verse, phrase, chorus] }).parts.map((part) => part.section), [0, 2]);
 });

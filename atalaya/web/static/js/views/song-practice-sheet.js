@@ -166,7 +166,7 @@ export function PracticeSheet({ song, notation, workspace, desk, view, link, bar
     return () => watch.disconnect();
   }, [place, way, what, editing, details]);
   const hint = words ? "Toca una línea para escribir. Una línea vacía separa dos estrofas." :
-    details ? "Toca la letra donde va el acorde · Arrastra uno para moverlo" :
+    details ? "Toca la letra donde va el acorde, o un hueco para añadir una frase" :
     !link ? "Esta parte del arreglo no tiene sección en la hoja." :
     !link.exact && !link.split ? "El arreglo tiene compases propios. La posición en la hoja es aproximada." :
     "Toca para situarte · Mantén pulsado para acorde o letra";

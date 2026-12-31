@@ -5,6 +5,7 @@
 .sb-sheet {
   --sb-chord: #b0242c;
   --sb-label: #1f6b4a;
+  --sb-extra: #6a45bd;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1.15em;
@@ -16,6 +17,10 @@
 }
 .sb-section { display: block; position: relative; padding-left: 1.5em; }
 .sb-section h3 { margin: 0 0 0.15em; font: 700 0.68em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
+/* Something apart, which may be left out: in a colour of its own. */
+.sb-section.extra { --sb-label: var(--sb-extra); color: var(--sb-extra); }
+.sb-section.extra .sb-line { font-style: italic; }
+.sb-section.extra::after { content: ""; position: absolute; top: 0.2em; bottom: 0.2em; left: 0.5em; border-left: 2px dotted; opacity: 0.55; }
 /* Where the song is: one bar at the side of the part, and the others a little back, still easy to read ahead. Nothing
    takes room or sticks out, so nothing moves. The bar leaves by the foot of a part and comes in by the head of the
    next, which is seen as one that goes down the song. */
@@ -57,5 +62,5 @@
 }
 .sb-dash { position: absolute; left: 0; bottom: 0; text-align: center; font-style: normal; color: var(--text-3); }
 
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; --sb-extra: #c3adff; } }
 :root[data-theme="dark"] .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; }

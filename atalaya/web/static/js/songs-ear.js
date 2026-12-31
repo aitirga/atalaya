@@ -6,7 +6,7 @@
 // at once, each as likely as what has been heard so far makes it (a Bayesian filter, as score followers use). So the
 // tone may be any, since what tells places apart is how one chord follows another, and a wrong chord loses nothing.
 
-import { notesOf, opened, syllables, unfolded } from "../songbook/model.js";
+import { isExtra, notesOf, opened, syllables, unfolded } from "../songbook/model.js";
 
 const mod = (note) => ((note % 12) + 12) % 12;
 
@@ -150,6 +150,7 @@ export function scoreOf(song) {
   const rows = [];
   const written = opened(song).sections; // the lines a «bis» sings again are known by `again` there
   unfolded(song).sections.forEach((section, s) => {
+    if (isExtra(section)) return; // it may not come
     const shown = (line) => line.text || line.chords.length;
     const lines = section.lines.filter(shown), own = written[s].lines.filter(shown);
     lines.forEach((line, l) => {

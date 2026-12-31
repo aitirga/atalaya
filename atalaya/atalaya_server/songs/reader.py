@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from ..ai import AssistantError
 from ..hub import log
-from .music import KINDS, clean_song, inline_line, words
+from .music import EXTRA, KINDS, clean_song, inline_line, words
 
 # December 2026, seven models over 12 hard sheets with 226 handwritten chords: 99 % right for 2 cents a photo, as good
 # as those that cost three times more. A second look at each line, enlarged, doubled the cost and put nothing right.
@@ -116,7 +116,7 @@ SCHEMA = _object(
             trans=_TEXT,
             sections=_list(
                 _object(
-                    kind={"type": "string", "enum": list(KINDS)},
+                    kind={"type": "string", "enum": [kind for kind in KINDS if kind != EXTRA]},
                     lines=_list(_object(text=_TEXT, photo=_WHOLE, box=_list(_WHOLE))),
                 )
             ),

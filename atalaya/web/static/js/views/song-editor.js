@@ -3,10 +3,10 @@
 
 import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import {
-  KINDS, KINDS_OF_CHORD, MAX_NAME, NOTES, ROOTS, TENSIONS, bisEverywhere, bisHere, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords, countDoubts,
-  doubtsOf, dropChord, dropSection, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord, readChords,
-  reflow, replaceChord, sameParts, setBis, shiftSong, showChord, splitChord, splitQuality, stretchBis, sungAgain, swapChord, syllables, textOf, tidyPart, timesBis, toggleTension, twinsOf,
-  unfolded, wholeSection, withLine, writeSame,
+  KINDS, KINDS_OF_CHORD, MAX_NAME, NOTES, ROOTS, SPECIAL, TENSIONS, bisEverywhere, bisHere, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords,
+  countDoubts, doubtsOf, dropChord, dropSection, echo, echoesOf, editChord, hasChords, isExtra, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord,
+  reachOf, readChord, readChords, reflow, replaceChord, sameParts, setBis, shiftSong, showChord, splitChord, splitQuality, stretchBis, sungAgain, swapChord, syllables,
+  textOf, tidyPart, timesBis, toggleTension, twinsOf, unfolded, wholeSection, withLine, writeSame,
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { useLongPress } from "../blocks.js";
@@ -374,6 +374,7 @@ function carry(event, { chip = null, sheet, song, label, aim = false, onDrop, on
 
 const OWN = ".se-write, .se-naming, input, select, textarea"; // what takes its own taps
 const empty = () => ({ text: "", chords: [] });
+const blank = (section) => !!section && isExtra(section) && !textOf(section).trim() && !hasChords(section);
 /** A part of chords alone, with nothing to sing. */
 const played = (section) => ["intro", "bridge", "end"].includes(section.kind) && hasChords(section) && section.lines.every((line) => !line.text);
 
@@ -468,10 +469,14 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
   const onClick = (event) => {
     if (event.target.closest(`${OWN}, .se-bis, .sb-bis`) || (ignore.current && event.detail !== 0)) return;
     if (again && !details) return setAgain(null);
-    const element = event.target.closest(".sb-line[data-s]");
+    // Safari takes a tap between two parts to the nearest line: where the finger was is what counts.
+    const element = event.detail !== 0 && finger.current?.gap ? null : event.target.closest(".sb-line[data-s]");
     if (!element) { // beside the words: it ends what was being done
       if (event.target.closest("button")) return undefined;
-      return pen ? leave() : details && selection && onSelect(null);
+      if (pen) return leave();
+      if (selection) return details && onSelect(null);
+      const { x, y } = finger.current?.gap ? finger.current : { x: event.clientX, y: event.clientY };
+      return details && setHeld({ gap: true, s: gapAt(x, y), x, y, down: false });
     }
     const { s, l } = lineOf(element);
     const chip = event.target.closest(".se-chip");
@@ -548,12 +553,25 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
     if (!press) return;
     taps.current.count = 0;
     if (press.element && !press.menu) return aim(press);
+    if (press.gap && pen) return; // it ends with the tap
     const part = parts.at(press.s);
     leave();
     setHeld({ ...press, s: part() });
   });
+  /** Where a part put in a place with nothing written goes: before or after the nearest one. */
+  const gapAt = (x, y) => {
+    const far = ({ left, right, top, bottom }) => Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+    const [near] = [...sheet.current.querySelectorAll(".sb-section")].map((part) => [part, part.getBoundingClientRect()]).sort((a, b) => far(a[1]) - far(b[1]));
+    return near ? Number(near[0].dataset.part) + (y > (near[1].top + near[1].bottom) / 2 ? 1 : 0) : 0;
+  };
   const onPart = (handler) => (event) => {
-    const part = !event.target.closest(`button, ${OWN}`) && event.target.closest(".sb-section");
+    const own = event.target.closest(`button, ${OWN}`);
+    const part = !own && event.target.closest(".sb-section");
+    if (!own && !part && !(event.type === "contextmenu" && event.pointerType === "touch")) { // between two parts
+      const { clientX: x, clientY: y } = event;
+      finger.current = { event, gap: true, s: gapAt(x, y), x, y, down: event.type === "pointerdown" };
+      return handler(event);
+    }
     const line = event.target.closest(".sb-line[data-s]");
     if (part && event.type === "contextmenu" && event.pointerType === "touch") return handler(event); // it comes with a hold
     finger.current = part ? { event, s: line ? Number(line.dataset.s) : Number(part.dataset.part), element: line, menu: event.type === "contextmenu", l: line ? Number(line.dataset.l) : null, x: event.clientX, y: event.clientY, down: event.type === "pointerdown" } : null;
@@ -572,7 +590,13 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
   }, [held?.down]);
   const line = held?.l != null && song.sections[held.s]?.lines[held.l];
   const bis = line && line.text && bisHere(song.sections[held.s].lines, held.l);
-  const beside = held && song.sections[held.s] && [
+  const gap = held?.gap && [
+    { id: "phrase", label: "Frase", icon: "chat", place: "Aparte, en otro color", run: () => parts.add("extra", { s: held.s }) },
+    { id: "special", label: "Especial", icon: "sparkles", place: "Aparte: «Berezia»", run: () => parts.add("extra", { s: held.s, name: SPECIAL }) },
+    ...["verse", "chorus"].map((kind) => ({ id: kind, label: kind === "verse" ? "Estrofa" : "Estribillo", icon: kind === "verse" ? "list" : "repeat", place: labelOf(kind), run: () => parts.add(kind, { s: held.s }) })),
+    { id: "played", label: "Acordes sin letra", icon: "piano", place: labelOf(kindAt(held.s)), run: () => addBlock(held.s) },
+  ];
+  const beside = gap || held && song.sections[held.s] && [
     ...(bis ? [bis.bis === null
       ? { id: "bis", label: "Poner bis", icon: "repeat", place: "Se canta dos veces", run: () => putBis(held.s, bis.l, true) }
       : { id: "bis", label: "Quitar el bis", icon: "repeat", place: "Se canta una vez", run: () => putBis(held.s, bis.bis, false) }] : []),
@@ -585,6 +609,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       update({ ...song, sections: song.sections.flatMap((section, i) => (i === held.s ? [section, { ...section }] : [section])) });
       toast("Parte repetida debajo. Puedes deshacerlo arriba.");
     } }] : []),
+    { id: "extra", label: "Frase o especial", icon: "sparkles", place: "Debajo de esta parte", run: () => setHeld({ ...held, gap: true, s: held.s + 1 }) },
     { id: "drop", label: "Quitar esta parte", icon: "trash", place: titleOf(song.sections[held.s]), run: () => dropBlock(held.s) },
   ];
   return html`<div class="sb-sheet se-sheet" ref=${sheet} ...${hold} onPointerDown=${onPointerDown} onPointerUp=${onPointerUp} onContextMenu=${onPart(hold.onContextMenu)} onClick=${onClick}
@@ -647,7 +672,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
           : html`<p class="se-again">Se vuelve a cantar</p>`}
       </section>`;
     })}
-    ${details && html`<div class="se-adders">${words ? parts.adders : last > 0 && adder(last, song.sections[last - 1])}</div>`}
+    ${details && html`<div class="se-adders">${words ? parts.adders : html`${last > 0 && adder(last, song.sections[last - 1])}${parts.extras}`}</div>`}
     ${selection && selection.index === undefined && html`<${Caret} sheet=${sheet} selection=${selection} />`}
   </div>`;
 }
@@ -1064,6 +1089,11 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
     trim();
     hold(null);
     const last = now();
+    if (blank(last.sections[open.s])) { // something apart that was not written after all
+      update(dropSection(last, open.s));
+      setApart(null);
+      return true;
+    }
     const { alone, count, twins, base } = open.states.get(last) || {};
     if (!twins || last === open.base) return false;
     let next = last;
@@ -1177,6 +1207,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
     if (!open || open.whole) return leave();
     hold(null);
     revert(open.base);
+    if (blank(open.base.sections[open.s])) update(dropSection(open.base, open.s));
   };
   const settings = () => {
     select(null);
@@ -1330,10 +1361,12 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
     keep((now) => make(now, part()));
   };
   const swap = (now, s, count, ...made) => ({ ...now, sections: [...now.sections.slice(0, s), ...made, ...now.sections.slice(s + count)] });
-  const add = (kind) => {
+  const add = (kind, { s = null, name } = {}) => {
     leave();
-    update((now) => ({ ...now, sections: [...now.sections, { kind, lines: [empty()] }] }));
-    write({ s: now().sections.length - 1, l: 0, whole: true });
+    const at = s ?? now().sections.length;
+    const part = { kind, ...(name && { name }), lines: [empty()] };
+    update((now) => ({ ...now, sections: [...now.sections.slice(0, at), part, ...now.sections.slice(at)] }));
+    write({ s: at, l: 0 });
   };
   const hint = (s) => (song.sections[s]?.kind === "chorus" && song.sections.slice(0, s).some((one) => one.kind === "chorus" && textOf(one).trim()) ? "Escribe, o déjalo vacío para repetir el leloa" : "Escribe aquí la letra");
   const parts = {
@@ -1344,7 +1377,9 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
       onRepeat=${onPart(s, (now, s) => swap(now, s, 1, now.sections[s], { ...now.sections[s] }))}
       onJoin=${onPart(s, (now, s) => swap(now, s - 1, 2, { ...now.sections[s - 1], lines: [...now.sections[s - 1].lines, ...now.sections[s].lines] }))}
       onDrop=${() => { onPart(s, dropSection)(); toast("Parte quitada. Puedes deshacerlo arriba."); }} />`,
-    adders: ["verse", "chorus", "bridge"].map((kind) => html`<button type="button" class="se-add se-new" key=${kind} onClick=${() => add(kind)}><${Icon} name="plus" />${labelOf(kind)}</button>`),
+    add,
+    get adders() { return html`${["verse", "chorus", "bridge"].map((kind) => html`<button type="button" class="se-add se-new" key=${kind} onClick=${() => add(kind)}><${Icon} name="plus" />${labelOf(kind)}</button>`)}${this.extras}`; },
+    extras: [undefined, SPECIAL].map((name) => html`<button type="button" class="se-add se-new extra" key=${name || "extra"} title="Aparte: en otro color, y no hace falta cantarla" onClick=${() => add("extra", { name })}><${Icon} name="plus" />${name || labelOf("extra")}</button>`),
   };
   /** What the writer needs, for the song as it is now. */
   const penNow = () => {

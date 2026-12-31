@@ -12,7 +12,7 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from .music import CANONICAL, NOTES, clean_song, plain, shift_chord, sounds, sung_again
+from .music import CANONICAL, EXTRA, NOTES, clean_song, plain, shift_chord, sounds, sung_again
 
 ALIKE = 0.55  # how much of a line's letters must be in the sheet, in threes, to be that line
 _STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -118,12 +118,18 @@ def _spread(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
     done = [{**part, "lines": [*part["lines"]]} for part in sections]
     for index, part in enumerate(done):
         mine = _said(part)
-        if not mine or any(line["chords"] for line in part["lines"]):
+        if not mine or part["kind"] == EXTRA or any(line["chords"] for line in part["lines"]):
             continue
         best, least = None, 3.0
         for other, model in enumerate(sections):
             theirs = _said(model)
-            if other == index or not theirs or len(mine) % len(theirs) or not any(x["chords"] for x in model["lines"]):
+            if (
+                other == index
+                or model["kind"] == EXTRA
+                or not theirs
+                or len(mine) % len(theirs)
+                or not any(x["chords"] for x in model["lines"])
+            ):
                 continue
             lengths = [len(_syllables(model["lines"][i]["text"])) for i in theirs]
             each = [
