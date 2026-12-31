@@ -3,7 +3,7 @@
 import { notesOf } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
 import { barCount, pulses } from "./songs-arrangement.js";
-import { RATE, renderBar } from "./songs-rhythm.js";
+import { RATE, renderBar, retirePlayback } from "./songs-rhythm.js";
 
 const SIZE = 4096;
 function wave(harmonics) {
@@ -137,14 +137,23 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
   master.gain.value = volume;
   master.connect(context.destination);
   let closed = false, timer, start, nextAt, lastBeat;
+  // The A/B sheet has its own transport. Watch the route for that player as well, even
+  // when the main controls underneath the sheet are not playing anything.
+  const devices = sink && globalThis.navigator?.mediaDevices;
+  const checkOutput = async () => {
+    try {
+      const current = await devices.enumerateDevices();
+      if (!current.some((item) => item.kind === "audiooutput" && item.deviceId === sink)) fail("sink");
+    } catch { fail("sink"); }
+  };
   const pending = [];
   let section = read().parts.findIndex((part) => part.id === startId), bar = 0, number = 0;
   const close = () => {
     if (closed) return;
     closed = true;
     clearInterval(timer);
-    master.disconnect?.(); // cut sound immediately, even during an outstanding resume or route change
-    context.close().catch(() => {});
+    if (devices) devices.removeEventListener?.("devicechange", checkOutput);
+    retirePlayback(context, master);
     if (previous === "auto" && session.type === "playback") session.type = previous;
   };
   const fail = (reason) => { if (!closed) { close(); failed(reason); } };
@@ -203,10 +212,7 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
           await Promise.all([awake, context.setSinkId(sink)]);
         } catch { fail("sink"); return; }
       } else await awake;
-      if (closed) {
-        if (context.state === "running") context.close().catch(() => {});
-        return;
-      }
+      if (closed) return;
       const plan = read();
       const count = countIn && renderBar(drums(plan.meter, plan.parts[section]), plan.bpm, true);
       start = context.currentTime + 0.06;
@@ -220,6 +226,7 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
       tick();
     } catch { fail("audio"); }
   };
+  if (devices) devices.addEventListener?.("devicechange", checkOutput);
   begin();
   return {
     close,

@@ -14,7 +14,8 @@ export function useSongOutput(onLost) {
   const [problem, setProblem] = useState("");
   const lost = useRef(onLost);
   lost.current = onLost;
-  const select = (value) => {
+  const select = (id) => {
+    const value = id === "default" ? "" : id;
     setProblem("");
     setSink(value);
     writePref(KEY, value || null);
@@ -27,7 +28,7 @@ export function useSongOutput(onLost) {
       if (changed && sink && !current.some((item) => item.deviceId === sink)) {
         lost.current();
         setProblem("La salida elegida se ha desconectado. Vuelve a conectarla o elige otra.");
-      }
+      } else setProblem("");
     } catch { setProblem("No se pudieron consultar las salidas de audio."); }
   };
   useEffect(() => {

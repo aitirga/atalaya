@@ -7,7 +7,7 @@ import {
 } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { audible, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
-import { PATTERNS, RATE } from "../../atalaya/web/static/js/songs-rhythm.js";
+import { PATTERNS, RATE, retirePlayback } from "../../atalaya/web/static/js/songs-rhythm.js";
 
 const song = {
   title: "Not sent", capo: 2,
@@ -240,4 +240,20 @@ test("all five instruments can be accented at maximum channel volume without cli
       assert.ok(mix.every((value) => Math.abs(value) < 1));
     }
   }
+});
+
+
+test("WebKit resuming an already closed A/B context cannot revive its output", () => {
+  const context = new EventTarget();
+  let audible = true, closes = 0;
+  context.close = async () => { context.state = "closed"; closes++; };
+  retirePlayback(context, { disconnect() { audible = false; } });
+  assert.equal(closes, 1);
+  assert.equal(audible, false);
+  context.dispatchEvent(new Event("statechange"));
+  assert.equal(closes, 1);
+  context.state = "running";
+  context.dispatchEvent(new Event("statechange"));
+  assert.equal(context.state, "closed");
+  assert.equal(closes, 2);
 });

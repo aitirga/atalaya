@@ -68,6 +68,18 @@ export function exportRhythm(pattern, bpm, bars) {
   return wav(samples, 1, RATE);
 }
 
+// When switching A/B rapidly, WebKit can deliver a late "running" state even after close()
+// has resolved. A retired context must stay silent and release the device, including then.
+export function retirePlayback(context, master) {
+  master.disconnect?.();
+  const close = () => context.close().catch(() => {});
+  const changed = () => {
+    if (context.state === "running") close();
+  };
+  context.addEventListener?.("statechange", changed);
+  close();
+}
+
 // Start on a user gesture. The audio clock runs the loop, even if the UI is busy.
 // Returning immediately also lets Stop cancel an outstanding resume on mobile.
 export function playRhythm({ pattern, bpm, volume, countIn, sink = "" }, failed) {
@@ -82,7 +94,7 @@ export function playRhythm({ pattern, bpm, volume, countIn, sink = "" }, failed)
   const close = () => {
     if (closed) return;
     closed = true;
-    context.close().catch(() => {});
+    retirePlayback(context, master);
     if (previous === "auto" && session.type === "playback") session.type = previous;
   };
   const play = (samples, start, loop) => {

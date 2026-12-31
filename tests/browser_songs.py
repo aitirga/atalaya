@@ -4,13 +4,17 @@ import json
 import wave
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
 from atalaya_server import songs
+from atalaya_server.agents.accounts import Agents
+from atalaya_server.agents.clients import Answer, Status
+from atalaya_server.ai import Assistant
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
+from atalaya_server.tools import Toolbox
 from playwright.async_api import async_playwright, expect
 
 WEB = Path(__file__).resolve().parents[1] / "atalaya" / "web"
@@ -62,14 +66,18 @@ async def expect_closed(page, count):
 
 @pytest.fixture
 async def house(aiohttp_client, tmp_path):
-    app = create_app(DemoHub(), static_dir=WEB, language="es")
-    model = AsyncMock(
-        return_value={
-            "a": {"guitar": "20101011", "strings": "10000000", "stroke": "pick"},
-            "b": {"guitar": "20010101", "strings": "10001000", "stroke": "strum"},
-        }
-    )
-    assistant = SimpleNamespace(enabled=True, structured=model, budget=Mock())
+    hub = DemoHub()
+    app = create_app(hub, static_dir=WEB, language="es")
+    data = {
+        "a": {"guitar": "20101011", "strings": "10000000", "stroke": "pick"},
+        "b": {"guitar": "20010101", "strings": "10001000", "stroke": "strum"},
+    }
+    # Exercise the actual budget, task routing and structured adapter. Only the external client is a stub.
+    model = AsyncMock(return_value=Answer(json.dumps(data)))
+    assistant = Assistant(Toolbox(hub), None)
+    assistant.agents = Agents(None, {"claude": SimpleNamespace(folder=tmp_path / "model", run=model)})
+    assistant.agents.status["claude"] = Status("ready")
+    assistant.agents.owner["claude"] = "person.ana"
     store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)
     song = store.add(
         {
@@ -79,7 +87,8 @@ async def house(aiohttp_client, tmp_path):
     )
     client = await aiohttp_client(app)
     url = f"{client.make_url('/')}#/casa/tools/canciones/{song['id']}"
-    return SimpleNamespace(url=url, model=model, store=store, song=song)
+    yield SimpleNamespace(url=url, model=model, store=store, song=song, assistant=assistant)
+    await assistant.close()
 
 
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1140), ("webkit", 390)])
@@ -137,7 +146,10 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             await button("Escuchar B").click()
             await button("Parar B").wait_for()
             assert kept()["rev"] == 0
-            sent = json.loads(house.model.await_args.args[1])
+            ask = house.model.await_args.args[0]
+            assert "music" in house.assistant.agents.last
+            assert not ask.web and ask.tools is None and ask.schema["additionalProperties"] is False
+            sent = json.loads(ask.parts[0]["text"])
             assert sent["tracks"] == ["guitar", "strings"] and sent["bars"] == 4
             assert set(sent) == {"bpm", "meter", "bars", "kind", "tracks", "style", "pattern"}
             await button("Añadir variación B").click()
@@ -244,5 +256,17 @@ async def test_roland_selection_is_explicit_remembered_and_stops_on_disconnect(h
             await page.evaluate("ports=[]; navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
             await expect(page.get_by_role("button", name="Tocar", exact=True)).to_be_visible()
             await expect_closed(page, 1)
+            await page.evaluate(
+                """ports=[{deviceId:"test-piano",kind:"audiooutput",label:"GO:PIANO Audio"}];
+                navigator.mediaDevices.dispatchEvent(new Event('devicechange'))"""
+            )
+            await expect(page.locator(".sa-output summary")).to_contain_text("GO:PIANO Audio")
+            await page.get_by_role("button", name="Generar", exact=True).click()
+            await page.get_by_role("button", name="Generar con IA", exact=True).click()
+            await page.get_by_role("button", name="Escuchar A", exact=True).click()
+            await page.get_by_role("button", name="Parar A", exact=True).wait_for()
+            await page.evaluate("ports=[]; navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
+            await expect(page.get_by_role("button", name="Escuchar A", exact=True)).to_be_visible()
+            await expect_closed(page, 2)
         finally:
             await browser.close()
