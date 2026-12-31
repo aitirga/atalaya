@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.216
+
+- Cancionero: el piano reconoce acordes con tensiones, alteraciones y otros bajos; frases y partes especiales en otro color tocando un hueco; semidisminuido y disminuido como ø y °; al editar, el seguidor no pierde el sitio
+
 ## 0.10.215
 
 - Cancionero: en Editar, acordes o letra, una cosa cada vez; Intro abre otra línea; nombres de pianista (DO#, MIB, FA#, LAB, SIB); flechas o deslizar para cambiar de canción; canciones repetidas
