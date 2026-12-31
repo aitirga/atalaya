@@ -101,3 +101,24 @@ export class Pulse {
     return this.bpm;
   }
 }
+
+
+// Fold just the timing and relative strength of recent onsets into a bar. The player
+// supplies the downbeat (first tap) and the meter. Reject partial/noisy measurements.
+export function grooveOf(hits, bpm, meter) {
+  if (!bpm || hits.length < 5) return null;
+  const division = meter === "6/8" ? 3 : 2;
+  const size = meter === "4/4" ? 8 : 6;
+  const step = 60 / bpm / division;
+  const first = hits[0].time;
+  if (hits.at(-1).time - first < (size - division - 0.25) * step) return null;
+  const peaks = Array(size).fill(0);
+  for (const { time, strength } of hits) {
+    const position = (time - first) / step;
+    const at = Math.round(position);
+    if (Math.abs(position - at) <= 0.32) peaks[at % size] = Math.max(peaks[at % size], strength);
+  }
+  const peak = Math.max(...peaks);
+  if (!peak || peaks.filter((level) => level >= peak * 0.14).length < 2) return null;
+  return peaks.map((value) => value < peak * 0.14 ? 0 : value >= peak * 0.82 ? 2 : 1).join("");
+}

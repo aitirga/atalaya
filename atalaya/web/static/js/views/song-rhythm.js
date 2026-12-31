@@ -7,8 +7,9 @@ import { MIC_PROBLEMS, useSongMic } from "../songs-listen.js";
 import { MIN_BPM, MAX_BPM, tapTempo } from "../songs-pulse.js";
 import { PATTERNS, DRUMS, division, editHit, exportRhythm, playRhythm } from "../songs-rhythm.js";
 import { readPref, writePref } from "../store.js";
+import { Output, useSongOutput } from "./song-output.js";
 
-function settings(key) {
+export function rhythmSettings(key) {
   try {
     const { pattern, bpm, volume, countIn } = JSON.parse(readPref(key));
     const base = PATTERNS.find((one) => one.name === pattern.name);
@@ -48,9 +49,7 @@ function Grid({ pattern, playing, player, update }) {
   </div>`;
 }
 
-function Controls({ ear, config, update, playing, player, toggle, error }) {
-  const { pattern, bpm, volume, countIn } = config;
-  const [bars, setBars] = useState(8);
+export function useTempoInput(ear, change, capture) {
   const [message, setMessage] = useState("");
   const taps = useRef([]);
   const mic = useSongMic();
@@ -58,7 +57,7 @@ function Controls({ ear, config, update, playing, player, toggle, error }) {
   const shared = ear && ear.state !== "off";
   const tempo = (n) => {
     setMessage("");
-    update({ bpm: Math.round(Math.min(MAX_BPM, Math.max(MIN_BPM, n))) });
+    change(Math.round(Math.min(MAX_BPM, Math.max(MIN_BPM, n))));
   };
   const useBeat = (value) => {
     tempo(value);
@@ -66,6 +65,7 @@ function Controls({ ear, config, update, playing, player, toggle, error }) {
   };
   useEffect(() => {
     if (!mic.bpm) return;
+    capture?.(mic);
     useBeat(mic.bpm);
     mic.stop();
   }, [mic.bpm]);
@@ -91,6 +91,13 @@ function Controls({ ear, config, update, playing, player, toggle, error }) {
   };
   const listening = mic.state === "opening" ? "Abriendo el micrófono…" : "Toca al menos cinco pulsos regulares. El audio se analiza aquí y se descarta.";
   const help = shared && !ear.bpm ? "El atril ya escucha. Toca varios pulsos regulares." : "Marca el pulso con el dedo o toca para que el micro lo mida.";
+  return { measuring, shared, tempo, tap, detect, help: measuring ? listening : message || MIC_PROBLEMS[mic.problem] || help };
+}
+
+function Controls({ ear, config, update, playing, player, toggle, error, output }) {
+  const { pattern, bpm, volume, countIn } = config;
+  const [bars, setBars] = useState(8);
+  const { measuring, shared, tempo, tap, detect, help } = useTempoInput(ear, (bpm) => update({ bpm }));
   const empty = pattern.rows.every((row) => /^0+$/.test(row));
   return html`<div class="sr-controls">
     <div class="sr-tempo">
@@ -105,7 +112,7 @@ function Controls({ ear, config, update, playing, player, toggle, error }) {
       <button type="button" class="btn" disabled=${playing || measuring} onClick=${tap}><${Icon} name="pulse" />Marcar</button>
       <button type="button" class="btn" disabled=${playing || (shared && !ear.bpm)} onClick=${detect}><${Icon} name="mic" />${shared ? ear.bpm ? `Usar ${ear.bpm} BPM` : "Escuchando…" : measuring ? "Cancelar" : "Detectar"}</button>
     </div>
-    <p class="sg-note" role="status">${playing ? "Tempo fijo mientras tocas. Detén la base para cambiarlo." : measuring ? listening : message || MIC_PROBLEMS[mic.problem] || help}</p>
+    <p class="sg-note" role="status">${playing ? "Tempo fijo mientras tocas. Detén la base para cambiarlo." : help}</p>
     <div class="sr-styles" role="group" aria-label="Patrón">
       ${PATTERNS.map((one) => html`<button type="button" disabled=${playing} aria-pressed=${String(pattern.name === one.name)} onClick=${() => update({ pattern: one })}>${one.name}<small>${one.meter}</small></button>`)}
     </div>
@@ -121,14 +128,15 @@ function Controls({ ear, config, update, playing, player, toggle, error }) {
       </select>
       <button type="button" class="btn" disabled=${empty || measuring} onClick=${() => download(pattern, bpm, bars)}><${Icon} name="download" />WAV</button>
     </div>
-    <p class="sg-note">El WAV incluye solo la percusión, sin entrada. Para oírla en el piano, elige su salida Bluetooth de audio en el dispositivo o utiliza AUX IN si lo tiene.</p>
+    <p class="sg-note">El WAV incluye solo la percusión, sin entrada.</p>
+    <${Output} output=${output} disabled=${playing} />
   </div>`;
 }
 
 /** Key by song id. Closing the panel leaves the beat running and Stop within reach. */
 export function Rhythm({ id, ear, compact = false }) {
   const key = `songs.rhythm.${id}`;
-  const [config, setConfig] = useState(() => settings(key));
+  const [config, setConfig] = useState(() => rhythmSettings(key));
   const [open, setOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState("");
@@ -150,12 +158,13 @@ export function Rhythm({ id, ear, compact = false }) {
     addEventListener("pagehide", stop);
     return () => { removeEventListener("pagehide", stop); stop(); };
   }, []);
+  const output = useSongOutput(stop);
   const toggle = () => {
     if (player.current) return stop();
     setError("");
     const failed = () => { stop(); setError("No se pudo iniciar el audio. Comprueba la salida de sonido."); };
     try {
-      player.current = playRhythm(config, failed);
+      player.current = playRhythm({ ...config, sink: output.sink }, failed);
       ear?.backing(true);
       setPlaying(true);
     } catch { failed(); }
@@ -164,6 +173,6 @@ export function Rhythm({ id, ear, compact = false }) {
     <${Icon} name=${playing ? "stop" : "pulse"} /><span>${playing ? (compact ? config.bpm : `${config.bpm} BPM`) : "Ritmo"}</span>
   </button>
   ${open && html`<${Portal}><${Sheet} title="Ritmo" label="Ritmo" expanded onClose=${() => setOpen(false)}>
-    <${Controls} ear=${ear} config=${config} update=${update} playing=${playing} player=${player} toggle=${toggle} error=${error} />
+    <${Controls} ear=${ear} config=${config} update=${update} playing=${playing} player=${player} toggle=${toggle} error=${error} output=${output} />
   <//><//>`}`;
 }

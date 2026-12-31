@@ -48,11 +48,16 @@ check:
     uv run pytest -q
     node --test tests/js/*.test.mjs
 
-# Check the songbook, microphone, drum machine and safe client updates
+# Check the songbook, rehearsal, microphone, drum machine and safe client updates
 [group('Checks')]
 check-cancionero:
     uv run pytest -q tests/test_songs*.py
     node --test tests/js/songs*.test.mjs tests/js/updates.test.mjs
+
+# Test rehearsal in Chromium and WebKit with a silent, synthetic mic and a stubbed model
+[group('Checks')]
+probar-ensayo:
+    uv run --with playwright pytest -q tests/browser_songs.py
 
 # Measure tempo and score following against the local piano samples (requires ffmpeg)
 [group('Checks')]

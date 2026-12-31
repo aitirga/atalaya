@@ -1,0 +1,210 @@
+// The editable part, channel strip and two alternative takes in Ensayo.
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { showChord } from "../../songbook/model.js";
+import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
+import { Portal, Sheet } from "../sheet.js";
+import { KINDS, TRACKS, brief, cleanName, localChoices, parseBar, proposal, resizeBars } from "../songs-arrangement.js";
+import { audible, playBand } from "../songs-band.js";
+import { DRUMS, PATTERNS, division, editHit } from "../songs-rhythm.js";
+import { toast } from "../store.js";
+import { songsApi } from "./songs.js";
+
+const countOf = (n) => `${n} ${n === 1 ? "compás" : "compases"}`;
+export const chordText = (bar, notation) => bar.map((chord) => showChord(chord, notation)).join(" ");
+
+export function Parts({ plan, selected, cursor, select, add, canAdd }) {
+  return html`<section class="sa-parts card" aria-label="Estructura de la canción">
+    <div class="sa-heading"><h3>Partes</h3><button type="button" class="btn small" disabled=${!canAdd} onClick=${add}><${Icon} name="plus" />Añadir parte</button></div>
+    <div class="sa-sequence">
+      ${plan.parts.map((part, i) => html`<button type="button" key=${part.id} data-kind=${part.kind}
+        aria-pressed=${String(selected === part.id)} aria-current=${cursor?.section === i ? "step" : null} onClick=${() => select(part.id)}>
+        <span>${String(i + 1).padStart(2, "0")}</span><b>${part.name}</b>
+        <small>${countOf(part.bars.length)}</small>
+        <span class="sa-mini" aria-hidden="true">${part.on.map((on, n) => html`<i data-track=${n} data-on=${String(on)}></i>`)}</span>
+      </button>`)}
+    </div>
+  </section>`;
+}
+
+function Field({ value, label, commit, max, numeric = false, disabled = false, placeholder = "" }) {
+  const [draft, setDraft] = useState(null);
+  const cancel = useRef(false);
+  return html`<input aria-label=${label} value=${draft ?? value} maxlength=${max} disabled=${disabled}
+    placeholder=${placeholder} inputmode=${numeric ? "numeric" : "text"} autocomplete="off" spellcheck="false"
+    onInput=${(e) => setDraft(e.target.value)}
+    onKeyDown=${(e) => {
+      if (e.key === "Escape") cancel.current = true;
+      if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.target.blur(); }
+    }}
+    onBlur=${(e) => {
+      if (!cancel.current && draft !== null && e.target.value !== String(value)) commit(e.target.value);
+      cancel.current = false;
+      setDraft(null);
+    }} />`;
+}
+
+export function BarEditor({ part, index, length, maxBars, notation, playingBar, patch, move, remove, duplicate, canDuplicate, groove, applyGroove }) {
+  const [sure, setSure] = useState(false);
+  const resize = (count) => {
+    if (!Number.isInteger(count) || count < 1 || count > maxBars) return toast(`Elige entre 1 y ${maxBars} compases.`);
+    if (count !== part.bars.length) patch({ bars: resizeBars(part.bars, count) }, null, true);
+  };
+  const write = (value, at) => {
+    const chords = parseBar(value);
+    if (!chords) return toast(`Compás ${at + 1} sin cambios. Escribe hasta cuatro acordes separados por espacios.`);
+    patch({ bars: part.bars.map((bar, i) => i === at ? chords : bar) });
+  };
+  return html`<section class="sa-bar-editor card">
+    <div class="sa-heading">
+      <h3>${KINDS[part.kind]} · ${index + 1} de ${length}</h3>
+      <div class="sg-row sa-order">
+        <button type="button" class="round" disabled=${index === 0} title="Mover antes" aria-label="Mover antes" onClick=${() => move(-1)}><${Icon} name="up" /></button>
+        <button type="button" class="round" disabled=${index === length - 1} title="Mover después" aria-label="Mover después" onClick=${() => move(1)}><${Icon} name="down" /></button>
+        <button type="button" class="btn small" disabled=${!canDuplicate} onClick=${duplicate}><${Icon} name="copy" />Variación</button>
+        ${length > 1 && html`<button type="button" class=${sure ? "btn small" : "round"} aria-label=${sure ? "Confirmar quitar parte" : "Quitar parte"} data-sure=${sure || null}
+          onClick=${() => sure ? remove() : setSure(true)} onBlur=${() => setSure(false)}><${Icon} name="trash" />${sure && "Quitar"}</button>`}
+      </div>
+    </div>
+    <div class="sa-fields">
+      <label>Nombre<${Field} value=${part.name} max=${48} label="Nombre de la parte" commit=${(value) => patch({ name: cleanName(value) || KINDS[part.kind] })} /></label>
+      <label>Tipo<select aria-label="Tipo de parte" value=${part.kind} onChange=${(e) => {
+        const kind = e.target.value;
+        patch({ kind, name: part.name === KINDS[part.kind] ? KINDS[kind] : part.name });
+      }}>${Object.entries(KINDS).map(([value, name]) => html`<option value=${value}>${name}</option>`)}</select></label>
+      <label>Compases<span class="sa-count">
+        <button type="button" aria-label="Quitar compás" disabled=${part.bars.length === 1} onClick=${() => resize(part.bars.length - 1)}>−</button>
+        <${Field} label="Compases de la parte" max=${2} value=${part.bars.length} numeric commit=${(value) => resize(Number(value))} />
+        <button type="button" aria-label="Añadir compás" disabled=${part.bars.length >= maxBars} onClick=${() => resize(part.bars.length + 1)}>+</button>
+      </span></label>
+    </div>
+    <div class="sa-bars">
+      ${part.bars.map((bar, i) => html`<label key=${i} data-playing=${String(playingBar === i)}>
+        <span>${i + 1}</span><${Field} max=${100} label=${`Acordes del compás ${i + 1}`} placeholder="—" value=${chordText(bar, notation)} commit=${(value) => write(value, i)} />
+      </label>`)}
+    </div>
+    <p class="sg-note">Hasta cuatro acordes por compás, separados con espacios. Deja en blanco para tocar solo con la batería. Al ampliar se repite la secuencia.</p>
+    ${groove && html`<button type="button" class="btn small" onClick=${applyGroove}><${Icon} name="pulse" />Pasar los acentos del micro al charles</button>`}
+  </section>`;
+}
+
+const labels = [...DRUMS, ...TRACKS.slice(1).map((item) => item.label)];
+export function Mixer({ part, meter, patch, generate, measuring }) {
+  const [editing, edit] = useState(null);
+  const replace = (list, at, value) => list.map((one, i) => i === at ? value : one);
+  const track = TRACKS[editing];
+  const steps = division({ meter });
+  const harmonic = part.bars.some((bar) => bar.length);
+  return html`<section class="sa-mix card">
+    <div class="sa-heading"><h3>Instrumentos</h3>
+      <button type="button" class="btn small sa-generate" disabled=${measuring} onClick=${generate}><${Icon} name="sparkles" />Generar</button>
+    </div>
+    ${TRACKS.map(({ key, label, rows }, i) => html`<div key=${key} class="sa-strip" data-track=${i} data-on=${String(part.on[i])}>
+      <button type="button" class="sa-toggle" aria-pressed=${String(part.on[i])} aria-label=${label} onClick=${() => patch({ on: replace(part.on, i, !part.on[i]) })}>
+        <${Icon} name=${part.on[i] ? "volume" : "plus"} />${label}
+      </button>
+      <input type="range" min="0" max="100" value=${part.levels[i]} aria-label=${`Volumen de ${label.toLowerCase()}`}
+        onInput=${(e) => patch({ levels: replace(part.levels, i, +e.target.value) }, `level-${i}`)} />
+      <output>${part.levels[i]}</output>
+      <button type="button" class="sa-grid-toggle" aria-label=${`Patrón de ${label.toLowerCase()}`} aria-expanded=${String(editing === i)} onClick=${() => edit(editing === i ? null : i)}>
+        <span>${[...part.rows[rows[0]]].map((_, j) => html`<i data-hit=${Math.max(...rows.map((n) => +part.rows[n][j]))}></i>`)}</span><${Icon} name="settings" />
+      </button>
+    </div>`)}
+    ${!harmonic && html`<p class="sg-warn">Esta parte no tiene acordes. Añade alguno para oír bajo, guitarra, cuerdas o fondo.</p>`}
+    ${track && html`<div class="sa-steps">
+      <div class="sa-heading"><b>${track.label}</b>
+        ${editing === 2 && html`<${Pills} label="Técnica de guitarra" value=${part.guitar} options=${[{ value: "strum", label: "Rasgueo" }, { value: "pick", label: "Arpegio" }]} onChange=${(guitar) => patch({ guitar })} />`}
+        ${editing === 0 && html`<div class="sg-row">${PATTERNS.filter((one) => one.meter === meter).map((one) => html`<button type="button" class="btn small" onClick=${() => patch({ rows: [...one.rows, ...part.rows.slice(3)] })}>${one.name}</button>`)}</div>`}
+      </div>
+      <div class="sr-grid" style=${{ "--steps": part.rows[0].length }}>
+        <span></span>${[...part.rows[0]].map((_, i) => html`<b>${i % steps ? "·" : 1 + i / steps}</b>`)}
+        ${track.rows.map((n) => html`<span>${labels[n]}</span>${[...part.rows[n]].map((cell, j) => html`<button type="button" data-hit=${cell}
+          aria-label=${`${labels[n]}, paso ${j + 1}, ${["sin ataque", "suave", "acento"][cell]}`}
+          onClick=${() => patch({ rows: editHit(part, n, j).rows })}>${["", "•", "›"][cell]}</button>`)}`)}
+      </div>
+      <p class="sg-note">Toca para alternar entre ningún ataque, suave y acento.${part.on[editing] ? "" : ` Activa ${track.label.toLowerCase()} para oír el cambio.`}</p>
+    </div>`}
+    <p class="sg-note">Toca el nombre para añadir o silenciar una pista y el patrón para editarla.</p>
+  </section>`;
+}
+
+export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, accept, close }) {
+  const [mode, setMode] = useState(ai ? "ai" : "local");
+  const [style, setStyle] = useState("");
+  const [energy, setEnergy] = useState(1);
+  const harmonic = part.bars.some((bar) => bar.length);
+  const [tracks, setTracks] = useState(() => harmonic ? ["guitar", "strings"] : ["drums"]);
+  const [choices, setChoices] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [playing, setPlaying] = useState(-1);
+  const player = useRef(null);
+  const stop = () => {
+    player.current?.close();
+    player.current = null;
+    setPlaying(-1);
+  };
+  useEffect(() => {
+    addEventListener("pagehide", stop);
+    return () => { removeEventListener("pagehide", stop); stop(); };
+  }, []);
+  const clear = () => { stop(); setChoices([]); setError(""); };
+  const generate = async () => {
+    clear();
+    setBusy(true);
+    try {
+      const pair = mode === "local" ? localChoices(plan, part, tracks, energy)
+        : (await songsApi(`/${id}/arrangement/generate`, "POST", brief(plan, part, tracks, style))).choices;
+      setChoices(pair.map((choice) => proposal(part, choice, tracks)));
+    } catch (problem) {
+      setError(problem.status ? problem.message : "No se pudo generar. Comprueba la red o prueba el generador local.");
+    } finally { setBusy(false); }
+  };
+  const listen = (take, i) => {
+    stop();
+    if (playing === i) return;
+    const failed = () => { stop(); setError("No se pudo iniciar el audio. Comprueba la salida elegida."); };
+    try {
+      const preview = { ...plan, parts: [take] };
+      player.current = playBand({ read: () => preview, startId: take.id, countIn: false, loop: true, volume, sink, position: () => {}, done: stop, failed });
+      setPlaying(i);
+    } catch { failed(); }
+  };
+  return html`<${Portal}><${Sheet} label="Generar acompañamiento" title="Generar acompañamiento" expanded
+    subtitle=${`${part.name} · ${countOf(part.bars.length)} · ${plan.meter} · ${plan.bpm} BPM`} onClose=${close}>
+    <div class="sa-generator">
+      ${ai ? html`<${Pills} label="Generador" disabled=${busy} value=${mode} options=${[{ value: "ai", label: "IA de Atalaya", icon: "sparkles" }, { value: "local", label: "Local" }]} onChange=${(next) => { clear(); setMode(next); }} />`
+        : html`<p class="sg-note">Generador local activo. La generación por texto requiere la IA de Atalaya fuera de la demo.</p>`}
+      <strong>Elige las pistas que quieres crear</strong>
+      <div class="sg-row">${TRACKS.map(({ key, label }) => html`<button type="button" class="btn small" disabled=${busy || (!harmonic && key !== "drums")}
+        aria-pressed=${String(tracks.includes(key))} onClick=${() => { clear(); setTracks(tracks.includes(key) ? tracks.filter((t) => t !== key) : [...tracks, key]); }}>${label}</button>`)}
+      </div>
+      ${!harmonic && html`<p class="sg-note">Para acompañamientos con armonía, añade acordes en los compases de esta parte.</p>`}
+      ${mode === "ai" ? html`<label>¿Cómo quieres que suene?
+        <textarea disabled=${busy} rows="3" maxLength="240" value=${style} onInput=${(e) => { clear(); setStyle(e.target.value); }} placeholder="Guitarra arpegiada y cuerdas largas, con espacio para el piano"></textarea>
+        </label>
+        <p class="sg-note">Se enviarán tu descripción, compás, tempo, tipo y longitud de la parte, patrones y pistas elegidas. La letra, los acordes y el audio quedan fuera.</p>`
+        : html`<${Pills} label="Intensidad" options=${["Suave", "Media", "Alta"].map((label, value) => ({ label, value }))} value=${energy} onChange=${(n) => { clear(); setEnergy(n); }} />
+        <p class="sg-note">El generador local combina acentos de tus patrones con ritmos de práctica. Funciona sin enviar datos.</p>`}
+      <button type="button" class="sg-primary" disabled=${busy || !tracks.length} aria-busy=${String(busy)} onClick=${generate}><${Icon} name="sparkles" />${busy ? "Creando dos propuestas…" : mode === "ai" ? "Generar con IA" : "Generar dos propuestas"}</button>
+      ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
+      ${choices.length > 0 && html`<p class="sg-note">Compara las dos mezclas. Solo se cambiarán las pistas elegidas cuando aceptes una propuesta.</p>`}
+      ${choices.map((take, i) => {
+        const name = i ? "B" : "A";
+        return html`<div class="sa-take">
+          <div class="sa-heading"><strong>Propuesta ${name}</strong>
+            <button type="button" class="btn small" disabled=${!audible(take)} onClick=${() => listen(take, i)}><${Icon} name=${playing === i ? "stop" : "play"} />${playing === i ? "Parar" : "Escuchar"} ${name}</button>
+          </div>
+          ${TRACKS.filter((track) => tracks.includes(track.key)).map((track) => html`<div class="sa-take-row">
+            <span>${track.key === "guitar" ? take.guitar === "pick" ? "Arpegio" : "Rasgueo" : track.label}</span>
+            ${[...take.rows[0]].map((_, j) => html`<i data-hit=${Math.max(...track.rows.map((row) => +take.rows[row][j]))}></i>`)}
+          </div>`)}
+          <div class="sg-row"><button type="button" class="btn small primary" onClick=${() => accept(take, "")}>Aplicar ${name}</button>
+            <button type="button" class="btn small" disabled=${!canDuplicate} onClick=${() => accept(take, name)}>Añadir variación ${name}</button>
+          </div>
+        </div>`;
+      })}
+      <button type="button" class="btn quiet" onClick=${close}>Cerrar sin cambios</button>
+    </div>
+  <//><//>`;
+}

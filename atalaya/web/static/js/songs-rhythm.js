@@ -70,7 +70,7 @@ export function exportRhythm(pattern, bpm, bars) {
 
 // Start on a user gesture. The audio clock runs the loop, even if the UI is busy.
 // Returning immediately also lets Stop cancel an outstanding resume on mobile.
-export function playRhythm({ pattern, bpm, volume, countIn }, failed) {
+export function playRhythm({ pattern, bpm, volume, countIn, sink = "" }, failed) {
   // On iOS keep the stand's play-and-record session if it already has the microphone.
   const session = globalThis.navigator?.audioSession;
   const previous = session?.type;
@@ -98,11 +98,17 @@ export function playRhythm({ pattern, bpm, volume, countIn }, failed) {
     const resume = context.resume();
     const bar = renderBar(pattern, bpm);
     const count = countIn && renderBar(pattern, bpm, true);
-    const start = context.currentTime + 0.05;
-    const first = start + (count ? count.length / RATE : 0);
-    if (count) play(count, start, false);
-    play(bar, first, true);
-    resume.catch(() => { if (!closed) { close(); failed(); } });
+    let first = Infinity;
+    const queue = () => {
+      if (closed) return;
+      const start = context.currentTime + 0.05;
+      first = start + (count ? count.length / RATE : 0);
+      if (count) play(count, start, false);
+      play(bar, first, true);
+    };
+    const stop = () => { if (!closed) { close(); failed(); } };
+    if (sink) Promise.all([resume, context.setSinkId(sink)]).then(queue).catch(stop);
+    else { queue(); resume.catch(stop); }
     return {
       close,
       volume: (level) => master.gain.setTargetAtTime(level, context.currentTime, 0.015),

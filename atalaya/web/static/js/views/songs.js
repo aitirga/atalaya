@@ -278,7 +278,7 @@ function Walk({ id, songs }) {
   if (at < 0 || ids.length < 2) return null;
   const step = (by, icon, label) => {
     const song = songs.find((one) => one.id === ids[at + by]);
-    return html`<button type="button" class="round" aria-label=${song ? `${label}: ${song.title}` : label} title=${song?.title} disabled=${!song} onClick=${() => location.replace(`${HOME}/${song.id}`)}><${Icon} name=${icon} /></button>`;
+    return html`<button type="button" class="round" aria-label=${song ? `${label}: ${song.title}` : label} title=${song?.title} disabled=${!song} onClick=${() => location.replace(`${HOME}/${song.id}${location.hash.endsWith("/ensayo") ? "/ensayo" : ""}`)}><${Icon} name=${icon} /></button>`;
   };
   return html`<nav class="sg-walk" aria-label="Pasar de una canción a otra">${step(-1, "left", "Anterior")}<span>${shelf.name}<b>${at + 1} de ${ids.length}</b></span>${step(1, "chevron", "Siguiente")}</nav>`;
 }

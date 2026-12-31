@@ -143,11 +143,26 @@ function peaksOf(samples, gain, count) {
 }
 
 export function wav(samples, gain, rate = RATE) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  return wavFile([pcm16(samples, gain)], rate);
+}
+
+// Encode a long rehearsal one bar at a time without allocating another full-length Float32Array.
+export function pcm16(samples, gain = 1) {
+  const view = new DataView(new ArrayBuffer(samples.length * 2));
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i] * gain));
+    view.setInt16(i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+  }
+  return view.buffer;
+}
+
+export function wavFile(chunks, rate) {
+  const bytes = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const buffer = new ArrayBuffer(44);
   const view = new DataView(buffer);
   const text = (at, value) => [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
   text(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
+  view.setUint32(4, 36 + bytes, true);
   text(8, "WAVE");
   text(12, "fmt ");
   view.setUint32(16, 16, true);
@@ -158,10 +173,6 @@ export function wav(samples, gain, rate = RATE) {
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   text(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const value = Math.max(-1, Math.min(1, samples[i] * gain));
-    view.setInt16(44 + i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
-  }
-  return new Blob([buffer], { type: "audio/wav" });
+  view.setUint32(40, bytes, true);
+  return new Blob([buffer, ...chunks], { type: "audio/wav" });
 }

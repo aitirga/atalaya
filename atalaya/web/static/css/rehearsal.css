@@ -1,0 +1,144 @@
+/* Ensayo sits beside Acordes and Letra. Red is the stand's colour, blue is the current selection. */
+.song-editor.sa-rehearsal { width: min(100%, 1050px); --stand: #b0242c; }
+/* Nested intrinsic grids make a tap on a step take seconds in WebKit. Only the two-dimensional
+   controls need grid layout. The single-column containers must not size themselves from them. */
+.sa-rehearsal, .sa-desk, .sa-generator, .sa-take, .sa-steps, .sa-desk .card {
+  display: flex; flex-direction: column; min-width: 0; gap: 12px;
+}
+.sa-rehearsal, .sa-desk, .sa-editors, .sa-steps { contain: inline-size; }
+.sa-desk .card { contain: inline-size; width: 100%; }
+.sa-desk .card { padding: clamp(12px, 2vw, 19px); min-width: 0; }
+.sa-desk :is(.sa-heading, .sa-summary, .sa-transport-main), .sa-generator .sa-heading {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+}
+.sa-desk h3 { margin: 0; font: 660 16px/1.3 var(--display); letter-spacing: -0.01em; }
+.sa-desk .btn.small, .sa-generator .btn.small, .sa-output .btn.small { min-height: 38px; }
+.sa-desk :is(select, input:not([type])), .sa-output select, .sa-generator textarea {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px;
+  min-height: 42px; font: 520 16px/1.3 var(--font); padding: 8px 10px; min-width: 0; max-width: 100%;
+}
+.sa-desk :is(select, input, button):focus-visible, .sa-generator :is(button, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sa-desk input[type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); height: 36px; }
+.sa-desk .sa-now {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 17px;
+  color: #fff; padding: 14px 18px; background: linear-gradient(118deg, #6f1c2a, #9d2835 68%, #b43e39);
+}
+.sa-chord { flex: 1; display: grid; gap: 3px; min-width: 0; line-height: 1.25; }
+.sa-chord small, .sa-chord span { font-size: 13px; font-weight: 520; color: #ffedea; }
+.sa-chord > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sa-chord strong { font: 670 clamp(24px, 4vw, 36px)/1.14 var(--display); letter-spacing: -0.026em; }
+.sa-beats { display: flex; gap: 8px; align-items: center; }
+.sa-beats i { width: 12px; height: 12px; border-radius: 50%; background: #ffffff59; }
+.sa-beats i[data-active="true"] { background: white; box-shadow: 0 0 10px #ffffff5c; }
+.sa-now .sa-play { padding: 0 26px; min-height: 48px; background: white; color: #7b1f26; }
+.sa-now .sa-play .icon { width: 19px; height: 19px; }
+.sa-transport-main .choice { max-width: 100%; }
+.sa-volume, .sa-tempo-value, .sa-tempo-actions, .sa-tempo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sa-volume { flex: 0 1 175px; color: var(--text-2); }
+.sa-volume .icon { flex: none; width: 17px; height: 17px; }
+.sa-tempo-value { flex: 1; font-variant-numeric: tabular-nums; }
+.sa-tempo-value output { min-width: 75px; font-size: 17px; font-weight: 650; }
+.sa-tempo-value small { color: var(--text-2); font-size: 12px; }
+.sa-tempo-actions { gap: 5px; }
+.sa-tempo-actions .btn.small { padding: 0 11px; }
+.sa-summary { padding-top: 9px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 570; color: var(--text-2); }
+.sa-output, .sa-options { min-width: 0; font-size: 13px; color: var(--text-2); }
+.sa-output summary, .sa-options summary { cursor: pointer; font-weight: 600; padding: 5px 0; overflow-wrap: anywhere; }
+.sa-output summary .icon { width: 16px; height: 16px; vertical-align: middle; margin-right: 6px; }
+.sa-output[open] { width: 100%; }
+.sa-output .sg-row, .sa-output p, .sa-options > :not(summary) { margin-top: 8px; }
+.sa-origin { padding: 0 6px; }
+.sa-sequence { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.sa-sequence button {
+  text-align: left; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); min-height: 68px;
+  display: grid; align-items: center; border-radius: 13px; grid-template-columns: auto minmax(0, 1fr); gap: 4px 9px; padding: 10px 12px;
+}
+.sa-sequence button[aria-pressed="true"], .sa-count button:active, .sa-generator button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.sa-sequence button[aria-current="step"] { box-shadow: inset 0 -3px var(--stand); }
+.sa-sequence b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-sequence small { grid-column: 2; grid-row: 2; font-size: 12px; font-weight: 500; }
+.sa-sequence span { color: var(--text-2); font-size: 12px; }
+.sa-mini { display: flex; gap: 2px; }
+.sa-mini i { height: 7px; width: 3px; border-radius: 2px; background: var(--line); }
+.sa-mini i[data-on="true"] { background: var(--accent); }
+.sa-editors { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.sa-order { gap: 4px; }
+.sa-order .round { width: 36px; height: 36px; }
+.sa-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(118px, 0.75fr) 118px; gap: 8px; }
+.sa-fields label, .sa-generator label { display: flex; flex-direction: column; min-width: 0; gap: 5px; color: var(--text-2); font-size: 13px; font-weight: 570; }
+.sa-fields .sa-count { display: grid; grid-template-columns: 35px minmax(0, 1fr) 35px; align-items: stretch; background: var(--surface-2); border-radius: 12px; }
+.sa-fields .sa-count input { text-align: center; padding: 0; border-radius: 8px; }
+.sa-count button { background: transparent; color: var(--text); border: 0; font-size: 20px; }
+.sa-bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sa-bars label { position: relative; min-width: 0; border-radius: 11px; }
+.sa-bars label span { position: absolute; top: 5px; left: 7px; font-size: 11px; font-weight: 650; color: var(--text-2); }
+.sa-bars label input { width: 100%; padding: 19px 6px 6px; text-align: center; font-weight: 650; text-overflow: ellipsis; }
+.sa-bars label[data-playing="true"] input { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.sa-mix { gap: 7px; }
+.sa-mix .sa-heading { margin-bottom: 4px; }
+.sa-strip { display: grid; grid-template-columns: 105px minmax(0, 1fr) 26px 91px; gap: 8px; align-items: center; }
+.sa-strip button {
+  display: inline-flex; gap: 5px; align-items: center; color: var(--text); border: 0; font-size: 14px;
+  font-weight: 600; min-height: 42px; background: var(--surface-2); border-radius: 11px; padding: 6px 8px;
+}
+.sa-strip .sa-toggle[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.sa-strip .icon { width: 16px; height: 16px; }
+.sa-strip output { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.sa-grid-toggle span, .sa-take-row { display: flex; flex: 1; gap: 2px; align-items: center; }
+.sa-grid-toggle i, .sa-take-row i { min-width: 2px; flex: 1; height: 5px; border-radius: 3px; background: var(--line); }
+.sa-grid-toggle [data-hit="1"], .sa-take-row [data-hit="1"] { height: 10px; background: var(--text-3); }
+.sa-grid-toggle [data-hit="2"], .sa-take-row [data-hit="2"] { height: 17px; background: var(--text); }
+.sa-steps { padding: 10px 0; }
+.sa-steps .sr-grid { gap: 3px; }
+.sa-generator textarea { width: 100%; resize: vertical; }
+.sa-generator .btn.quiet { justify-content: center; }
+.sa-take { padding: 12px; border-radius: 16px; border: 1px solid var(--line); }
+.sa-take-row { gap: 6px; min-height: 18px; }
+.sa-take-row span { flex-basis: 76px; font-size: 13px; color: var(--text-2); }
+
+@media (max-width: 900px) {
+  .sa-editors { display: flex; flex-direction: column; }
+  .sa-transport-main .sa-volume { flex: 1 0 100px; }
+  .sa-tempo { flex-wrap: wrap; }
+  .sa-tempo-value { flex-basis: 170px; }
+}
+@media (max-width: 620px) {
+  .song-editor .se-bar { flex-wrap: wrap; gap: 6px; }
+  .song-editor .se-bar .choice { max-width: 100%; }
+  .song-editor .se-bar .choice-pill, .sa-transport-main .choice-pill { padding: 7px 10px; font-size: 13px; }
+  .sa-rehearsal .se-head { gap: 4px; }
+  .sa-rehearsal .se-head .round { width: 34px; height: 34px; flex: none; }
+  .sa-rehearsal .se-head h2 { font-size: 16px; }
+  .sa-rehearsal .se-head small { display: block; font-size: 11px; line-height: 1.25; }
+  .sa-desk .sa-now { padding: 12px; gap: 8px; }
+  .sa-now .sa-play { padding: 0 16px; min-height: 45px; }
+  .sa-beats { gap: 4px; }
+  .sa-beats i { width: 8px; height: 8px; }
+  .sa-tempo-actions { flex: 1 0 100%; justify-content: space-between; }
+  .sa-tempo-actions .btn.small { gap: 4px; padding: 0 9px; }
+  .sa-tempo-value output { min-width: 69px; }
+  .sa-sequence { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sa-sequence button { padding: 9px; gap: 4px 6px; }
+  .sa-fields { grid-template-columns: minmax(0, 1fr) 118px; }
+  .sa-fields label:first-child { grid-column: 1/-1; }
+  .sa-strip { gap: 5px; grid-template-columns: 98px minmax(0, 1fr) 22px 75px; }
+  .sa-strip button { padding: 6px; }
+  .sa-bars { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+}
+@media (max-width: 380px) {
+  .se-bar .choice-pill .icon, .sa-transport-main .choice-pill .icon, .sa-tempo-actions .btn.small .icon, .sa-strip .sa-grid-toggle .icon { display: none; }
+  .sa-desk .sa-transport-main .choice-pill { padding: 7px; }
+  .sa-desk .sa-now { flex-wrap: wrap; }
+  .sa-beats { order: 2; width: 100%; }
+  .sa-strip { grid-template-columns: 92px minmax(0, 1fr) 22px 49px; }
+  .sa-tempo-actions .btn.small { padding: 0 7px; }
+  .sa-tempo-value { flex-basis: 138px; }
+  .sa-order .round { width: 32px; }
+}
+
+
+.sa-options .btn.small { max-width: 100%; height: auto; padding-block: 9px; white-space: normal; text-align: left; }
+@media (max-width: 379px) {
+  :root:has(.song-editor) .topbar { gap: 6px; }
+  :root:has(.song-editor) .topbar .brand span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+}

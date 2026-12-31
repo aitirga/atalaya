@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  MAX_BARS, MAX_PARTS, PART_BARS, TRACKS, barCount, brief, changeMeter, cleanName, copyPart, duration,
+  fromSheet, localChoices, newPart, parseBar, proposal, pulses, resizeBars, splitPart,
+} from "../../atalaya/web/static/js/songs-arrangement.js";
+import { audible, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
+import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
+import { PATTERNS, RATE } from "../../atalaya/web/static/js/songs-rhythm.js";
+
+const song = {
+  title: "Not sent", capo: 2,
+  sections: [
+    { kind: "intro", name: "Entrada", lines: [{ text: "una", chords: [{ name: "C" }, { name: "?" }] }] },
+    { kind: "chorus", lines: [{ text: "dos", chords: [{ name: "Dm" }] }] },
+    { kind: "verse", lines: [{ text: "tres", chords: [] }] },
+    { kind: "chorus", lines: [] },
+  ],
+};
+const rhythm = { bpm: 115, pattern: PATTERNS[0] };
+const band = (pattern = PATTERNS[0]) => ({
+  meter: pattern.meter, bpm: 121,
+  parts: [{ ...newPart(pattern), bars: [["C"], ["Dm", "F/A"], []], on: Array(5).fill(true) }],
+});
+
+test("rehearsal unfolds the actual sheet, applies the capo, leaves unread and unscored spaces", () => {
+  const { plan, unread, overflow } = fromSheet(song, rhythm);
+  assert.equal(unread, 1);
+  assert.equal(overflow, false);
+  assert.equal(plan.parts[0].name, "Entrada");
+  assert.deepEqual(plan.parts.map((p) => p.bars), [[["D"], []], [["Em"]], [[], [], [], []], [["Em"]]]);
+  assert.equal(plan.parts[3].name, "Estribillo 2");
+  assert.equal(plan.parts[0].rows[0], rhythm.pattern.rows[0]);
+  assert.equal(barCount(plan), 8);
+  assert.equal(duration(plan), 8 * 4 * 60 / 115);
+  assert.equal(song.sections[0].lines[0].chords[0].name, "C");
+  assert.equal(fromSheet({ sections: [] }, rhythm).plan.parts.length, 1);
+});
+
+test("long imports announce overflow and never produce an unsaveable part", () => {
+  const long = { kind: "verse", lines: [{ text: "x", chords: Array(72).fill({ name: "C" }) }] };
+  const { plan, overflow } = fromSheet({ sections: Array(13).fill(long) }, rhythm);
+  assert.ok(overflow);
+  assert.equal(plan.parts[0].bars.length, PART_BARS);
+  assert.equal(plan.parts[1].bars.length, 8);
+  assert.ok(barCount(plan) <= MAX_BARS);
+  assert.ok(plan.parts.length <= MAX_PARTS);
+});
+
+test("chord fields share the editor parser, accept silence and only four chords per bar", () => {
+  assert.deepEqual(parseBar("Rem Sol7 C/E"), ["Dm", "G7", "C/E"]);
+  assert.deepEqual(parseBar("Sib"), ["Bb"]);
+  assert.deepEqual(parseBar("—"), []);
+  assert.deepEqual(parseBar(" "), []);
+  assert.equal(parseBar("C *?"), null);
+  assert.equal(parseBar("C C D D E"), null);
+  assert.equal(cleanName("  Dos   \n compases "), "Dos compases");
+});
+
+test("reordering, resizing, splitting, variations and meter edits preserve the original", () => {
+  const plan = band(), part = plan.parts[0];
+  const before = structuredClone(plan);
+  const extended = resizeBars(part.bars, 5);
+  assert.deepEqual(extended.slice(3), part.bars.slice(0, 2));
+  assert.deepEqual(resizeBars(extended, 3), part.bars);
+  const pair = splitPart(part, 1);
+  assert.deepEqual(pair.flatMap((p) => p.bars), part.bars);
+  assert.notEqual(pair[0].id, pair[1].id);
+  assert.notEqual(part.id, copyPart(part).id);
+  assert.throws(() => splitPart(part, 3), RangeError);
+  const waltz = changeMeter(plan, "3/4");
+  assert.ok(waltz.parts[0].rows.every((row, i) => row.length === 6 && row[0] === part.rows[i][0]));
+  assert.equal(pulses(waltz.meter), 3);
+  assert.equal(pulses(changeMeter(plan, "6/8").meter), 2);
+  assert.deepEqual(before, plan);
+});
+
+test("local generation always contrasts its two proposals and alters only selected tracks", () => {
+  for (const style of PATTERNS) for (const energy of [0, 1, 2]) for (const track of TRACKS) {
+    const plan = band(style), part = plan.parts[0];
+    const [a, b] = localChoices(plan, part, [track.key], energy, () => 0.1);
+    const first = proposal(part, a, [track.key]), second = proposal(part, b, [track.key]);
+    assert.notDeepEqual(first.rows, second.rows);
+    for (const made of [first, second]) {
+      assert.deepEqual(made.bars, part.bars);
+      assert.ok(made.rows.every((row) => row.length === style.rows[0].length && /^[012]+$/.test(row)));
+      made.rows.forEach((row, i) => {
+        if (!track.rows.includes(i)) assert.equal(row, part.rows[i]);
+      });
+      if (track.key !== "guitar") assert.equal(made.guitar, part.guitar);
+    }
+  }
+});
+
+test("the assistant receives no lyrics, private names, chords, identifiers or samples", () => {
+  const { plan } = fromSheet(song, rhythm);
+  const request = brief(plan, plan.parts[0], ["drums"], "Suave");
+  assert.deepEqual(Object.keys(request).sort(), ["bars", "bpm", "kind", "meter", "rows", "style", "tracks"]);
+  assert.equal(request.bars, 2);
+  assert.ok(!JSON.stringify(request).includes("Entrada"));
+});
+
+test("microphone accents are folded onto the marked meter without recording audio", () => {
+  const hits = [0, 0.5, 0.75, 1, 1.5, 2.01, 2.5].map((time, i) => ({ time, strength: i % 5 === 0 ? 1 : 0.5 }));
+  assert.equal(grooveOf(hits, 120, "4/4"), "20111010");
+  assert.equal(grooveOf(hits, 120, "3/4").length, 6);
+  assert.equal(grooveOf(hits, 120, "6/8").length, 6);
+  assert.equal(grooveOf(hits.slice(0, 3), 120, "4/4"), null);
+  assert.equal(grooveOf(hits, null, "4/4"), null);
+});
+
+test("the instruments are distinct, follow the harmony, and leave an empty measure to drums", () => {
+  const plan = band(), part = plan.parts[0];
+  const [kit, bass, guitar, strings, pad] = renderStems(plan, part, 0);
+  for (const stem of [kit, bass, guitar, strings, pad]) {
+    assert.ok(stem.some((value) => value > 0.04));
+    assert.ok(stem.every((value) => Number.isFinite(value) && Math.abs(value) < 1));
+  }
+  assert.notDeepEqual(strings, pad);
+  assert.notDeepEqual(guitar, renderStems(plan, { ...part, guitar: "pick" }, 0)[2]);
+  const changed = renderStems(plan, part, 1);
+  for (let n = 1; n <= 4; n++) assert.notDeepEqual(changed[n], [kit, bass, guitar, strings, pad][n]);
+  const empty = renderStems(plan, part, 2);
+  assert.deepEqual(empty[0], kit);
+  assert.ok(empty.slice(1).every((stem) => !stem.some(Boolean)));
+  const muted = { ...part, on: Array(5).fill(false) };
+  assert.equal(audible(muted), false);
+  assert.ok(!mixBar(changed, muted).some(Boolean));
+  assert.equal(audible({ ...part, on: [false, true, true, false, false], bars: [[]] }), false);
+  assert.equal(audible({ ...part, levels: Array(5).fill(0) }), false);
+});
+
+test("all meters export exactly the monitored mix in order, even with repeated bars and a different mute", async () => {
+  for (const pattern of PATTERNS) {
+    const plan = band(pattern);
+    const part = plan.parts[0];
+    plan.parts.push({ ...copyPart(part), bars: [["C"], ["C"]], on: [false, true, true, true, true] });
+    let count;
+    const blob = await exportBand(plan, (at) => { count = at; });
+    const data = Buffer.from(await blob.arrayBuffer());
+    const samples = Math.round(RATE * pulses(plan.meter) * 60 / plan.bpm);
+    assert.equal(count, 5);
+    assert.equal(data.readUInt32LE(40), 2 * count * samples);
+    assert.equal(data.readUInt32LE(24), RATE);
+    assert.equal(data.toString("ascii", 8, 12), "WAVE");
+    let offset = 44;
+    for (const section of plan.parts) for (let bar = 0; bar < section.bars.length; bar++) {
+      const expected = mixBar(renderStems(plan, section, bar), section);
+      for (const sample of expected) {
+        assert.ok(Math.abs(data.readInt16LE(offset) / 32768 - sample) < 2 / 32768);
+        offset += 2;
+      }
+    }
+    assert.equal(offset, data.length);
+  }
+  await assert.rejects(exportBand(band(), () => {}, AbortSignal.abort()), { name: "AbortError" });
+});
+
+function fakeAudio(t, route = async () => {}) {
+  const audio = { currentTime: 0, closed: 0, scheduled: [], levels: [] };
+  globalThis.AudioContext = class {
+    get currentTime() { return audio.currentTime; }
+    resume() { return Promise.resolve(); }
+    setSinkId(id) { return route(id); }
+    close() { audio.closed++; return Promise.resolve(); }
+    createGain() { return { gain: { setTargetAtTime: (level) => audio.levels.push(level) }, connect() {} }; }
+    createBuffer() { return { copyToChannel() {} }; }
+    createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); } }; }
+  };
+  t.mock.method(globalThis, "setInterval", (tick) => { audio.tick = tick; return 0; });
+  t.after(() => { delete globalThis.AudioContext; });
+  return audio;
+}
+
+test("transport schedules by audio time, changes gain live, advances once and stops at the last bar", async (t) => {
+  const plan = band();
+  plan.bpm = 120;
+  const part = plan.parts[0];
+  part.bars = [["C"]];
+  plan.parts.push(copyPart(part));
+  const audio = fakeAudio(t);
+  const positions = [];
+  let ended = 0;
+  const player = playBand({ read: () => plan, startId: part.id, countIn: true, volume: 0.5,
+    position: (p) => positions.push(p), done: () => ended++, failed: assert.fail });
+  await new Promise(setImmediate);
+  assert.deepEqual(audio.scheduled, [0.06, ...Array(5).fill(2.06)]);
+  assert.ok(positions.at(-1).count);
+  audio.currentTime = 2.6;
+  audio.tick();
+  assert.equal(positions.at(-1).beat, 1);
+  part.on[0] = false;
+  player.mix();
+  assert.equal(audio.levels[0], 0);
+  audio.currentTime = 3.9;
+  audio.tick();
+  assert.equal(audio.scheduled.length, 11);
+  assert.ok(Math.abs(audio.scheduled.at(-1) - 4.06) < 1e-8);
+  audio.currentTime = 4.1;
+  audio.tick();
+  assert.equal(positions.at(-1).section, 1);
+  audio.currentTime = 6.1;
+  audio.tick();
+  player.close();
+  assert.equal(ended, 1);
+  assert.equal(audio.closed, 1);
+});
+
+test("a missing selected speaker cannot play through the default output", async (t) => {
+  const plan = band();
+  const audio = fakeAudio(t, async (id) => { assert.equal(id, "go-piano"); throw Error("offline"); });
+  let message;
+  playBand({ read: () => plan, startId: plan.parts[0].id, volume: 0.6, sink: "go-piano", failed: (reason) => { message = reason; } });
+  await new Promise(setImmediate);
+  assert.equal(message, "sink");
+  assert.deepEqual(audio.scheduled, []);
+  assert.equal(audio.closed, 1);
+});
+
+test("Stop cancels even a pending speaker selection", async (t) => {
+  const plan = band();
+  let resolve;
+  const audio = fakeAudio(t, () => new Promise((ok) => { resolve = ok; }));
+  const player = playBand({ read: () => plan, startId: plan.parts[0].id, volume: 0.6, loop: true, sink: "go-piano", failed: assert.fail });
+  player.close();
+  resolve();
+  await new Promise(setImmediate);
+  assert.equal(audio.closed, 1);
+  assert.deepEqual(audio.scheduled, []);
+});
+
+
+test("all five instruments can be accented at maximum channel volume without clipping", () => {
+  for (const pattern of PATTERNS) {
+    const plan = band(pattern);
+    const part = { ...plan.parts[0], levels: Array(5).fill(100), rows: Array(7).fill("2".repeat(pattern.rows[0].length)) };
+    for (const bpm of [45, 80, 130, 200]) {
+      const mix = mixBar(renderStems({ ...plan, bpm }, part, 1), part);
+      assert.ok(mix.every((value) => Math.abs(value) < 1));
+    }
+  }
+});

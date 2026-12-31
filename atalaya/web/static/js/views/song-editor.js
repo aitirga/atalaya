@@ -21,6 +21,7 @@ import { readPref, toast, writePref } from "../store.js";
 import { FloatingMenu } from "./quick-actions.js";
 import { SongAudio } from "./song-audio.js";
 import { ChordSearch, Credit, Tips } from "./song-chords.js";
+import { Rehearsal } from "./song-rehearsal.js";
 import { Rhythm } from "./song-rhythm.js";
 import { Tone } from "./song-tone.js";
 import { songsApi } from "./songs.js";
@@ -731,7 +732,7 @@ const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión
 
 export function SongEditor({ kept, ai, playing, references, notation, onNotation, onRead, onRemove, home }) {
   const { song, status, why, update, undo, redo, canUndo, canRedo } = useSong(kept);
-  const [mode, setMode] = useState("chords");
+  const [mode, setMode] = useState(() => location.hash.endsWith("/ensayo") ? "rehearsal" : "chords");
   const [selection, setSelection] = useState(null); // { s, l, index } a chord, or { s, l, at } a letter
   const [photo, setPhoto] = useState(() => kept.photos.length > 0 && matchMedia("(min-width: 1080px)").matches);
   const [asking, setAsking] = useState(null); // "remove" | "read": what needs a second tap
@@ -764,7 +765,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
   };
   useEffect(() => {
     const onKey = (event) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, .sf-paste")) return;
+      if (mode === "rehearsal" || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, .sf-paste")) return;
       event.preventDefault();
       back(event.shiftKey ? redo : undo);
     };
@@ -787,6 +788,19 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
   const tips = told ? splitTips(told.tips.filter((tip) => stands(song, tip))) : [[], []];
   const show = (next) => { setSelection(null); setSheet(next); };
   const confirmed = (what, run) => () => (asking === what ? (setAsking(null), run()) : setAsking(what));
+  const switchMode = (next) => {
+    setSelection(null);
+    setMode(next);
+    if (!location.hash.endsWith("/directo")) {
+      const prefix = location.hash.replace(/\/ensayo$/, "");
+      history.replaceState(history.state, "", prefix + (next === "rehearsal" ? "/ensayo" : ""));
+    }
+  };
+  const modes = html`<${Pills} label="Qué se edita" value=${mode} onChange=${switchMode} options=${[
+    { value: "chords", label: "Acordes", icon: "note" }, { value: "words", label: "Letra", icon: "pen" },
+    { value: "rehearsal", label: "Ensayo", icon: "headphones" },
+  ]} />`;
+  if (mode === "rehearsal") return html`<${Rehearsal} id=${kept.id} song=${song} notation=${notation} home=${home} modes=${modes} />`;
   return html`<div class=${`song-editor${photo ? " with-photo" : ""}${selection && mode === "chords" ? " choosing" : ""}`}>
     <header class="se-head">
       <a class="round" href=${home} aria-label="Volver a las canciones"><${Icon} name="back" /></a>
@@ -795,7 +809,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
       <button type="button" class="round" aria-label="Rehacer" title="Rehacer" disabled=${!canRedo} onClick=${() => back(redo)}><${Icon} name="redo" /></button>
     </header>
     <div class="se-bar">
-      <${Pills} label="Qué se edita" value=${mode} onChange=${(next) => { setSelection(null); setMode(next); }} options=${[{ value: "chords", label: "Acordes", icon: "note" }, { value: "words", label: "Letra", icon: "pen" }]} />
+      ${modes}
       ${sung && html`<button type="button" class="btn small se-look" aria-label="Buscar acordes" onClick=${() => show("search")}><${Icon} name="search" /><span>Buscar<i> acordes</i></span></button>`}
       ${kept.photos.length > 0 && html`<button type="button" class="btn small se-see" aria-label=${photo ? "Ocultar la foto" : "Ver la foto"} aria-pressed=${String(photo)} onClick=${() => setPhoto(!photo)}><${Icon} name="gallery" /><span>${photo ? "Ocultar foto" : "Ver foto"}</span></button>`}
     </div>

@@ -113,6 +113,8 @@ class Songs:
         kept = self._read()
         self.songs: list[dict[str, Any]] = kept.get("songs", [])
         self.trash: list[dict[str, Any]] = kept.get("trash", [])  # { song, gone, place, book }, the last one first
+        # Rehearsals have their own revisions. They never enter a sheet, the printed book or a public QR.
+        self.arrangements: dict[str, Any] = kept.get("arrangements", {})
         self.before: dict[str, Any] = kept.get("before", {})  # song -> { at, song }: as it was when read again
         self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
         if kept.get("version", 1) < 2:
@@ -234,6 +236,7 @@ class Songs:
                     "batches": self.marks,
                     "trash": self.trash,
                     "before": self.before,
+                    "arrangements": self.arrangements,
                 },
                 ensure_ascii=False,
             )
@@ -244,6 +247,26 @@ class Songs:
 
     def find(self, ident: str) -> dict[str, Any] | None:
         return next((song for song in self.songs if song["id"] == ident), None)
+
+    def rehearsal(self, ident: str) -> dict[str, Any]:
+        return self.arrangements.get(ident, {"rev": 0, "arrangement": None})
+
+    def rehearse(self, ident: str, rev: int, edition: dict[str, Any]) -> dict[str, Any]:
+        previous = self.rehearsal(ident)
+        if previous["arrangement"] == edition:
+            return previous  # an answer may have been lost
+        if previous["rev"] != rev:
+            raise Stale
+        self.arrangements[ident] = {"rev": rev + 1, "arrangement": edition}
+        try:
+            self.write()  # the public book and its listeners have not changed
+        except OSError:
+            if rev:
+                self.arrangements[ident] = previous
+            else:
+                del self.arrangements[ident]
+            raise
+        return self.arrangements[ident]
 
     def add(
         self,
@@ -353,6 +376,7 @@ class Songs:
         self.trash = kept
         self.songs.remove(song)
         here = {one["id"] for one in (*self.songs, *(one["song"] for one in self.trash))}
+        self.arrangements = {ident: edition for ident, edition in self.arrangements.items() if ident in here}
         self.before = {
             ident: was for ident, was in self.before.items() if ident in here and was["at"] > now - TRASH_SECONDS
         }

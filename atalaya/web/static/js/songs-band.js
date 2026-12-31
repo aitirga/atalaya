@@ -1,0 +1,234 @@
+// The same five stems are used for Web Audio playback and for the downloaded rehearsal.
+// No external samples or recordings. Harmony comes only from the chord symbols in this edition.
+import { notesOf } from "../songbook/model.js";
+import { pcm16, wavFile } from "./recorder.js";
+import { barCount, pulses } from "./songs-arrangement.js";
+import { RATE, renderBar } from "./songs-rhythm.js";
+
+const SIZE = 4096;
+function wave(harmonics) {
+  const scale = harmonics.reduce((n, value) => n + value, 0);
+  return Float32Array.from({ length: SIZE }, (_, index) => {
+    const angle = 2 * Math.PI * index / SIZE;
+    return harmonics.reduce((sum, h, k) => sum + h * Math.sin((k + 1) * angle), 0) / scale;
+  });
+}
+const round = wave([1, 0.34, 0.12, 0.05]);
+const pluck = wave([1, 0.58, 0.39, 0.14, 0.23, 0.08, 0.12, 0.03]);
+const bow = wave([1, 0.52, 0.23, 0.2, 0.09, 0.06, 0.07]);
+const soft = wave([1, 0.19, 0.06]);
+
+// Slow, slightly detuned pairs for the sustained sounds. A pluck loses high harmonics first.
+function voice(into, note, start, end, track, level) {
+  const length = end - start;
+  if (length < 2) return;
+  const step = SIZE * 440 * 2 ** ((note - 69) / 12) / RATE;
+  const table = [null, round, pluck, bow, soft][track];
+  const attack = Math.min(length * 0.32, RATE * [0, 0.007, 0.003, 0.095, 0.18][track]);
+  const release = Math.min(length * 0.35, RATE * [0, 0.03, 0.04, 0.1, 0.14][track]);
+  const decay = Math.exp(-(track === 1 ? 2 : 3.8) / RATE);
+  const mellow = Math.exp(-13 / RATE);
+  const offset = track === 3 ? 0.0031 : 0.0019;
+  let amplitude = level, brightness = 1;
+  for (let i = 0; i < length; i++) {
+    const phase = i * step;
+    const mask = SIZE - 1;
+    const raw = table[phase & mask];
+    let sample;
+    if (track <= 2) {
+      sample = raw * brightness + round[phase & mask] * (1 - brightness);
+      amplitude *= decay;
+      brightness *= mellow;
+    } else {
+      sample = (raw + table[(phase * (1 + offset)) & mask] + table[(phase * (1 - offset)) & mask]) / 3;
+    }
+    const edge = Math.min(1, i / attack, (length - 1 - i) / release);
+    into[start + i] += sample * amplitude * edge * (2 - edge);
+  }
+}
+
+// Divide a bar evenly among its written chords. A held sound follows a chord change even
+// between two grid cells. A rest anywhere before the first attack remains silent.
+function harmonicTrack(track, part, chords, length) {
+  const stem = new Float32Array(length);
+  const row = part.rows[track + 2];
+  const attacks = [];
+  for (let i = 0; i < row.length; i++) if (+row[i]) attacks.push(i);
+  if (!attacks.length) return stem;
+  chords.forEach((name, index) => {
+    const [bass, ...hand] = notesOf(name);
+    if (!hand.length) return;
+    const from = index * row.length / chords.length;
+    const to = (index + 1) * row.length / chords.length;
+    const starts = attacks.filter((step) => step >= from && step < to);
+    if (attacks[0] < from && starts[0] !== from) starts.unshift(from);
+    const frame = (step) => Math.round(step / row.length * length);
+    const pick = track === 2 && part.guitar === "pick";
+    const notes = track === 1 ? [bass] : track === 2 ? [bass + 12, ...hand.filter((n) => n > bass + 12)] : hand.slice(-4);
+    starts.forEach((step, k) => {
+      const first = frame(step), until = frame(pick ? to : (starts[k + 1] ?? to));
+      const strength = row[step] === "2" ? 1 : 0.7;
+      const strum = track === 2 && !pick;
+      const order = pick ? [notes[k % notes.length]] : strum && k % 2 ? [...notes].reverse() : notes;
+      const peak = [0, 0.32, pick ? 0.26 : 0.21, 0.21, 0.17][track] * strength / Math.sqrt(order.length);
+      order.forEach((note, i) => {
+        const delay = strum ? Math.min(RATE * 0.013, (until - first) / (order.length * 2)) : 0;
+        const start = first + Math.round(i * delay);
+        const end = pick ? Math.min(until, start + Math.round(RATE * 0.8)) : until;
+        voice(stem, note, start, end, track, peak);
+      });
+    });
+  });
+  return stem;
+}
+
+const drums = (meter, part) => ({ meter, rows: part.rows.slice(0, 3) });
+export function renderStems(plan, part, bar) {
+  const kit = renderBar(drums(plan.meter, part), plan.bpm);
+  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, part, part.bars[bar], kit.length))];
+}
+
+// Leave room for simultaneous accents at full channel levels, in both playback and WAV.
+const HEADROOM = 0.68;
+const gainOf = (part, i) => part.on[i] ? HEADROOM * part.levels[i] / 100 : 0;
+export function mixBar(stems, part) {
+  const out = new Float32Array(stems[0].length);
+  stems.forEach((stem, track) => {
+    const gain = gainOf(part, track);
+    if (gain) for (let i = 0; i < out.length; i++) out[i] += gain * stem[i];
+  });
+  return out;
+}
+
+export const audible = (part) => part.on.some((enabled, i) => enabled && part.levels[i] > 0 &&
+  (i === 0 ? part.rows.slice(0, 3).some((row) => /[12]/.test(row)) : /[12]/.test(part.rows[i + 2]) && part.bars.some((bar) => bar.length)));
+
+// Limit memory use and yield between batches so Stop, cancellation and progress stay responsive.
+export async function exportBand(plan, progress = () => {}, signal) {
+  const chunks = [], total = barCount(plan);
+  let last = performance.now();
+  for (const part of plan.parts) {
+    const cache = new Map();
+    for (let i = 0; i < part.bars.length; i++) {
+      signal?.throwIfAborted();
+      const key = part.bars[i].join(" ");
+      if (!cache.has(key)) cache.set(key, pcm16(mixBar(renderStems(plan, part, i), part)));
+      chunks.push(cache.get(key));
+      if (performance.now() - last > 32) {
+        progress(chunks.length, total);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        last = performance.now();
+      }
+    }
+  }
+  signal?.throwIfAborted();
+  progress(total, total);
+  return wavFile(chunks, RATE);
+}
+
+// A bar uses the Web Audio clock. The timer only fills the next buffer in advance and displays
+// the current beat. Volume/mute change even within the current bar. Other pattern edits enter
+// at the next unscheduled bar. Structural edits and tempo changes stop the transport first.
+export function playBand({ read, startId, loop, countIn, volume, sink = "", position, done, failed }) {
+  const session = globalThis.navigator?.audioSession;
+  const previous = session?.type;
+  const context = new AudioContext();
+  const master = context.createGain();
+  master.gain.value = volume;
+  master.connect(context.destination);
+  let closed = false, timer, start, nextAt, lastBeat;
+  const pending = [];
+  let section = read().parts.findIndex((part) => part.id === startId), bar = 0, number = 0;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(timer);
+    master.disconnect?.(); // cut sound immediately, even during an outstanding resume or route change
+    context.close().catch(() => {});
+    if (previous === "auto" && session.type === "playback") session.type = previous;
+  };
+  const fail = (reason) => { if (!closed) { close(); failed(reason); } };
+  const source = (samples, level, when) => {
+    const node = context.createBufferSource(), gain = context.createGain();
+    node.buffer = context.createBuffer(1, samples.length, RATE);
+    node.buffer.copyToChannel(samples, 0);
+    gain.gain.value = level;
+    node.connect(gain);
+    gain.connect(master);
+    node.onended = () => { node.disconnect(); gain.disconnect(); };
+    node.start(when);
+    return gain.gain;
+  };
+  const queue = () => {
+    const plan = read();
+    const part = plan.parts[section];
+    const stems = renderStems(plan, part, bar);
+    const seconds = stems[0].length / RATE;
+    // A heavily throttled tab may have missed a bar. Resume in order instead of stacking old bars.
+    nextAt = Math.max(nextAt, context.currentTime + 0.005);
+    const gains = stems.map((stem, i) => source(stem, gainOf(part, i), nextAt));
+    pending.push({ at: nextAt, seconds, section, bar, number, gains });
+    nextAt += seconds;
+    number++;
+    if (++bar === part.bars.length) {
+      bar = 0;
+      if (!loop) section++;
+    }
+  };
+  const tick = () => {
+    if (closed) return;
+    try {
+      if (section < read().parts.length && nextAt - context.currentTime < 0.28) queue();
+      const time = context.currentTime;
+      while (pending.length && pending[0].at + pending[0].seconds <= time) pending.shift();
+      if (!pending.length && section === read().parts.length) { close(); done(); return; }
+      const now = pending[0];
+      if (!now) return;
+      const count = time < now.at;
+      const elapsed = count ? Math.max(0, time - start) : time - now.at;
+      const beats = pulses(read().meter);
+      const beat = Math.min(beats - 1, Math.floor(elapsed / now.seconds * beats));
+      const key = `${now.number}/${count}/${beat}`;
+      if (key === lastBeat) return;
+      lastBeat = key;
+      position({ section: now.section, bar: now.bar, number: now.number, count, beat });
+    } catch { fail("audio"); }
+  };
+  const begin = async () => {
+    try {
+      if (previous === "auto") session.type = "playback";
+      const awake = context.resume();
+      if (sink) {
+        try {
+          await Promise.all([awake, context.setSinkId(sink)]);
+        } catch { fail("sink"); return; }
+      } else await awake;
+      if (closed) {
+        if (context.state === "running") context.close().catch(() => {});
+        return;
+      }
+      const plan = read();
+      const count = countIn && renderBar(drums(plan.meter, plan.parts[section]), plan.bpm, true);
+      start = context.currentTime + 0.06;
+      nextAt = start;
+      if (count) {
+        source(count, 0.85, start);
+        nextAt += count.length / RATE;
+      }
+      queue();
+      timer = setInterval(tick, 35);
+      tick();
+    } catch { fail("audio"); }
+  };
+  begin();
+  return {
+    close,
+    volume: (level) => master.gain.setTargetAtTime(level, context.currentTime, 0.015),
+    mix() {
+      for (const queued of pending) {
+        const part = read().parts[queued.section];
+        queued.gains.forEach((gain, i) => gain.setTargetAtTime(gainOf(part, i), context.currentTime, 0.015));
+      }
+    },
+  };
+}

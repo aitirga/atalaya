@@ -1163,3 +1163,147 @@ def test_a_part_with_a_name_of_its_own() -> None:
         (False, False, True, False),
     ]
     assert "B" * 30 in printed[3]
+
+
+def rehearsal_part():
+    return {
+        "id": "p1",
+        "name": "Entrada suave",
+        "kind": "intro",
+        "bars": [["Dm"], ["C", "F/A"], [], ["G7"]],
+        "rows": ["20000100", "00100010", "21112111", "10001000", "10110101", "10000000", "20000000"],
+        "on": [True, False, True, True, False],
+        "levels": [78, 70, 67, 55, 60],
+        "guitar": "pick",
+    }
+
+
+async def test_rehearsals_are_independent_private_and_recoverable(api):
+    song = api.store.add(SHEET)
+    ident = song["id"]
+    path = f"/api/songs/{ident}/arrangement"
+    before = json.dumps(song)
+    edition = {"bpm": 86, "meter": "4/4", "parts": [rehearsal_part()]}
+    assert (await api.call("GET", path))["rev"] == 0
+    saved = await api.call("PUT", path, rev=0, arrangement=edition)
+    assert saved == {"ok": True, "rev": 1, "arrangement": edition}
+    assert (await api.call("PUT", path, rev=0, arrangement=edition)) == saved  # lost reply
+    assert (await api.call("GET", path))["arrangement"] == edition
+    assert Songs(api.folder).rehearsal(ident)["arrangement"] == edition
+    assert json.dumps(song) == before
+    assert "Entrada suave" not in json.dumps(await api.call("GET", "/api/songs"))
+    stale = await api.call("PUT", path, 409, rev=0, arrangement={**edition, "bpm": 100})
+    assert stale["stale"] and stale["rev"] == 1 and stale["arrangement"] == edition
+    assert (await api.call("PUT", path, rev=1, arrangement={**edition, "bpm": 100}))["rev"] == 2
+    await api.call("DELETE", f"/api/songs/{ident}")
+    await api.call("GET", path, 404)
+    await api.call("POST", f"/api/songs/{ident}/back")
+    assert (await api.call("GET", path))["arrangement"]["bpm"] == 100
+    api.store.remove(song)
+    api.store.clock = lambda: api.store.trash[0]["gone"] + 31 * 86400
+    api.store.remove(api.store.add(SHEET))
+    assert ident not in Songs(api.folder).arrangements
+
+
+async def test_bad_rehearsals_never_partially_replace_a_save(api):
+    part = rehearsal_part()
+    path = f"/api/songs/{api.store.add(SHEET)['id']}/arrangement"
+    valid = {"bpm": 86, "meter": "4/4", "parts": [part]}
+    await api.call("PUT", path, rev=0, arrangement=valid)
+    for bad in [
+        {"bpm": 201},
+        {"meter": "3/4"},
+        {"meter": {}},
+        {"parts": []},
+        {"parts": [part, part]},
+        {"parts": [{**part, "id": str(i), "bars": [[]] * 64} for i in range(9)]},
+    ]:
+        await api.call("PUT", path, 400, rev=1, arrangement={**valid, **bad})
+    for bad in [
+        {"bars": [["unknown"]]},
+        {"bars": [["F"] * 5]},
+        {"bars": [[]] * 65},
+        {"levels": [True] * 5},
+        {"on": [0] * 5},
+        {"name": ""},
+        {"rows": ["99999999"] * 7},
+        {"rows": ["00000000"] * 6},
+        {"guitar": "piano"},
+        {"kind": "none"},
+    ]:
+        await api.call("PUT", path, 400, rev=1, arrangement={**valid, "parts": [{**part, **bad}]})
+    await api.call("PUT", path, 400, rev=True, arrangement=valid)
+    assert (await api.call("GET", path))["arrangement"] == valid
+    other = await api.client.put(path, json={"rev": 1, "arrangement": valid}, headers={"Origin": "https://example.org"})
+    assert other.status == 403
+
+
+def arrangement_request():
+    return {
+        "bpm": 86,
+        "meter": "4/4",
+        "kind": "intro",
+        "bars": 4,
+        "style": "Cuerdas largas, guitarra suave",
+        "tracks": ["strings", "guitar"],
+        "rows": rehearsal_part()["rows"],
+    }
+
+
+async def test_rehearsal_proposals_are_bounded_anonymous_and_only_change_selected_layers(api):
+    song = api.store.add(SHEET)
+    path = f"/api/songs/{song['id']}/arrangement"
+    api.assistant.structured.return_value = {
+        "a": {"guitar": "20101011", "strings": "10000000", "stroke": "pick", "kick": "00000000"},
+        "b": {"guitar": "20010101", "strings": "10001000", "stroke": "strum"},
+    }
+    data = arrangement_request()
+    choice = await api.call("POST", path + "/generate", **data, song=song, audio="private", name="borrador")
+    api.assistant.budget.take.assert_called_once()
+    call = api.assistant.structured.await_args
+    brief, schema = json.loads(call.args[1]), call.args[2]
+    assert set(brief) == {"bpm", "meter", "bars", "kind", "tracks", "style", "pattern"}
+    assert song["title"] not in call.args[1] and "private" not in call.args[1]
+    assert not call.kwargs.get("web")
+    assert set(schema["properties"]["a"]["properties"]) == {"strings", "guitar", "stroke"}
+    a, b = choice["choices"]
+    assert a["rows"][:4] == b["rows"][:4] == data["rows"][:4]
+    assert a["rows"][4:] == ["20101011", "10000000", "20000000"] and a["guitar"] == "pick"
+    assert b["rows"][4:] == ["20010101", "10001000", "20000000"] and b["guitar"] == "strum"
+    assert (await api.call("GET", path))["rev"] == 0
+
+
+async def test_rehearsal_generation_rejects_bad_input_and_bad_model_answers(api):
+    path = f"/api/songs/{api.store.add(SHEET)['id']}/arrangement/generate"
+    valid = arrangement_request()
+    for bad in [
+        {"tracks": []},
+        {"tracks": ["pad"] * 2},
+        {"tracks": ["unknown"]},
+        {"style": "a" * 241},
+        {"bars": -1},
+        {"bpm": "80"},
+        {"kind": "other"},
+        {"rows": ["00000"] * 7},
+    ]:
+        await api.call("POST", path, 400, **{**valid, **bad})
+    api.assistant.budget.take.assert_not_called()
+    api.assistant.enabled = False
+    await api.call("POST", path, 503, **valid)
+    api.assistant.enabled = True
+    six = {**valid, "tracks": ["drums"], "rows": ["000000"] * 7, "meter": "6/8"}
+    take = {"kick": "200001", "snare": "000200", "hat": "211211"}
+    for answer in [
+        None,
+        {},
+        {"a": take},
+        {"a": take, "b": take},
+        {"a": take, "b": {**take, "kick": "22222222"}},
+        {"a": take, "b": dict.fromkeys(take, "000000")},
+    ]:
+        api.assistant.structured.return_value = answer
+        await api.call("POST", path, 502, **six)
+    api.assistant.structured.return_value = {"a": take, "b": {**take, "hat": "110110"}}
+    assert (await api.call("POST", path, **six))["choices"][1]["rows"][2] == "110110"
+    api.assistant.structured.side_effect = AssistantError("private message")
+    assert b"private" not in await api.call("POST", path, 502, **six)

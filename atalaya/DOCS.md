@@ -1488,7 +1488,16 @@ print or to follow on a phone.
   or measure it locally with the microphone. The stand reuses its open input. The tempo stays fixed
   during playback to avoid tracking the drum loop itself. Edit the kick, snare and hi-hat, play
   through the device's audio output and download a loop or a longer WAV. Settings stay on this
-  device for each song. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
+  device for each song. Where the browser permits, choose the piano's Bluetooth audio output
+  after pairing it in system settings. This choice also applies to «Ensayo».
+- **Rehearsal**. Open «Ensayo» in the editor. Set bars, chords, instrument levels and patterns
+  for each section, duplicate a variation, or split a section as it plays. Loop a section or play
+  through the arrangement. «Generar» offers two new rhythmic patterns for the chosen layers.
+  The local generator works in the demo. When enabled in the house, the assistant also accepts
+  a style description. Only timing, layer choices, section type and that description go to it.
+  The browser synthesizes drums, bass, guitar, strings and a sustained pad over your chords.
+  Preview before applying, save the arrangement separately from the shared book, or export
+  the mix as a WAV. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it

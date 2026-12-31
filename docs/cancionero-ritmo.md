@@ -1,6 +1,27 @@
 # Tocar con el Cancionero
 
-En **Casa → Tools → Cancionero**, abre una canción en **Acordes** para ensayar a solas. Si diriges **En directo**, encontrarás **Ritmo** junto al tono en el iPad o en la barra inferior del móvil. La base solo suena en el dispositivo que la inicia y en la salida de audio que tenga elegida.
+En **Casa → Tools → Cancionero**, abre una canción y elige **Ensayo** para montar una base por partes. **Ritmo** sigue disponible en **Acordes** para probar un bucle corto.
+
+## Montar un ensayo
+
+1. **Empieza por la estructura.** La primera vez se copian las partes y los acordes de la hoja, incluidos los bises y los estribillos repetidos. Si hay cejilla se usa el sonido real. La hoja no indica duraciones exactas, así que se propone un compás por acorde y cuatro compases vacíos donde faltan acordes. El tempo y la batería iniciales se toman de **Ritmo**.
+2. **Ajusta cada parte.** Elige su nombre, tipo y número de compases. En cada compás puedes poner hasta cuatro acordes separados por espacios. Se reparten por igual. Un compás vacío deja sonar solo la percusión. Al ampliar la parte se repite la secuencia. Al acortarla se quitan los últimos compases. Puedes deshacer y rehacer.
+3. **Añade una variación.** Pulsa **Variación** para copiar la parte y editarla por separado. Usa las flechas para cambiar el orden y **Añadir parte** para crear una en blanco detrás de la elegida. Caben 48 partes, 64 compases por parte y 512 en total. El tempo y el compás son comunes a toda la canción.
+4. **Toca encima.** Elige **En bucle** para repetir la parte, **Desde aquí** para seguir hasta el final o **Canción** para empezar por la primera. El indicador de pulso y el próximo compás te ayudan a entrar. Puedes dividir una parte al acabar el compás que marca el reproductor. En bucle también puedes fijar la duración según los compases que has tocado. Ambas operaciones paran la reproducción y se pueden deshacer.
+5. **Mezcla.** Pulsa los nombres para añadir o silenciar batería, bajo, guitarra, cuerdas y fondo sostenido. Al lado de cada volumen hay una rejilla para cambiar los ataques y acentos. La guitarra admite rasgueo o arpegio. El volumen y el silencio cambian al instante. Los demás retoques del patrón entran en el siguiente compás que aún no se haya preparado.
+6. **Guarda o exporta.** Mientras editas, el navegador conserva un borrador local si dispone de almacenamiento. **Guardar** escribe la edición en Atalaya y avisa si otro dispositivo la ha cambiado. Al abrir la guardada puedes recuperar el borrador con **Deshacer**. La demo conserva lo que guardes en el servidor hasta que se reinicie. El arreglo es independiente de la hoja, el PDF y el QR. Si actualizas los acordes de la hoja, puedes volver a importarlos desde **Opciones del arreglo**. **WAV** exporta la canción completa con los volúmenes de cada pista, sin cuenta de entrada, volumen de escucha ni grabación del intérprete.
+
+## Generar acompañamientos
+
+Selecciona una parte con acordes y pulsa **Generar**. Elige solo las pistas que quieras cambiar. Para probar un arreglo, activa guitarra y cuerdas, pide «Guitarra arpegiada suave y cuerdas sostenidas que dejen espacio al piano» y escucha **A** y **B**. Puedes aplicar una propuesta a esa parte, añadirla como variación o cerrar sin cambios. En las partes sin acordes puedes generar batería.
+
+- **IA de Atalaya** admite una descripción de hasta 240 caracteres. Usa el asistente configurado en la casa y su cuota de peticiones rápidas. Envía la descripción, los instrumentos seleccionados, el tipo de parte, la cantidad de compases, tempo, métrica y rejilla de ataques. Evita poner datos privados en el texto. No se adjuntan título, letra, acordes, fotos ni audio. El modelo propone patrones originales de un compás y la técnica de guitarra. El servidor valida las respuestas y el navegador toca esos patrones sobre los acordes del arreglo.
+- **Local** está disponible también en la demo. Usa un modelo de Markov de primer orden con ejemplos de práctica y patrones de la propia edición, condicionado por la posición en el compás y la intensidad elegida. Ofrece dos variaciones sin consultar servicios externos. La síntesis de los cinco instrumentos se realiza en el dispositivo en ambos modos.
+- Con **Detectar**, empieza por el primer pulso del compás y marca al menos cinco pulsos. Si se reconocen suficientes ataques, puedes pasar los acentos al charles antes de generar la variación. La rejilla es de corcheas. Se necesita elegir el compás y revisar los acentos, en especial si hay síncopas.
+
+## Un bucle rápido
+
+Si diriges **En directo**, encontrarás **Ritmo** junto al tono en el iPad o en la barra inferior del móvil. La base solo suena en el dispositivo que la inicia y en la salida de audio que tenga elegida.
 
 1. Elige **Marcar** al menos tres veces a pulso, mueve el deslizador o pulsa **Detectar** y toca cinco o más pulsos regulares. Si ya tienes **Me sigue** activo, toca **Usar … BPM** para tomar su medida sin abrir otro micro.
 2. Elige el compás. Pop y Balada van en 4/4, Vals en 3/4 y Balanceo en 6/8. En 6/8 marca dos pulsos grandes por compás. Si el micro cuenta las subdivisiones, usa **½**. Si agrupa dos pulsos, usa **×2**.
@@ -10,7 +31,7 @@ En **Casa → Tools → Cancionero**, abre una canción en **Acordes** para ensa
 
 ## Salida del piano
 
-Elige el piano como salida de **audio Bluetooth** en el teléfono o tableta. Toca siguiendo lo que oyes en sus altavoces. El retardo inalámbrico puede separar el indicador visual del sonido. Si el instrumento tiene **AUX IN**, también puedes usar un cable de audio desde la salida del dispositivo. En el [Roland GO-61P](https://www.roland.com/us/products/gopiano_go-61p/specifications/) están documentadas ambas vías. El [GO-88P](https://www.roland.com/us/products/gopiano_go-88p/specifications/) admite audio Bluetooth. El emparejamiento MIDI transmite eventos musicales y por sí solo no transporta el WAV.
+Empareja el piano una vez en los ajustes Bluetooth del teléfono, tableta u ordenador y elige **GO:PIANO Audio** como salida. En **Salida de audio**, si el navegador permite [elegir un altavoz](https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId), puedes guardar la elección para **Ritmo** y **Ensayo** en ese navegador. Si solo ves la salida del sistema, elige el piano en los ajustes del dispositivo. El Cancionero no inicia el emparejamiento Bluetooth. Si se pierde una salida que habías elegido explícitamente, comprueba la conexión y vuelve a pulsar **Tocar**. Toca siguiendo lo que oyes en sus altavoces. El retardo inalámbrico puede separar el indicador visual del sonido. Si el instrumento tiene **AUX IN**, también puedes usar un cable de audio desde la salida del dispositivo. En el [Roland GO-61P](https://www.roland.com/us/products/gopiano_go-61p/specifications/) están documentadas ambas vías. El [GO-88P](https://www.roland.com/us/products/gopiano_go-88p/specifications/) admite audio Bluetooth. El emparejamiento MIDI transmite eventos musicales y por sí solo no transporta el WAV.
 
 La prueba pendiente en el instrumento consiste en escuchar una vuelta, tocar dos y parar durante otra. Con **Me sigue** activo, la línea debería avanzar con el piano y quedarse quieta al oír solo la base. Si cambia la salida al abrir el micro, prueba a medir primero con **Detectar**, dejar que se cierre y después arrancar la base.
 
@@ -37,12 +58,4 @@ Ejecuta `just check-cancionero` y `just medir-atril` desde el proyecto. La segun
 
 En los seis casos sin batería la estimación final coincidió con el tempo de entrada. En los dos últimos se fijó el tempo y se mezcló la batería digitalmente. Estas mediciones no estiman la precisión en una sala con voces, reverberación y un piano real.
 
-## Propuesta de IA
-
-La primera prueba que haría es **proponer dos variaciones editables**. Al marcar el ritmo, se podrían recoger dos compases de tiempos e intensidades normalizados. La persona elegiría el compás y el carácter, por ejemplo «suave» o «más animado». Un modelo propondría las casillas de las tres pistas. El mismo reproductor local se encargaría del tempo, la entrada y la exportación. Se podría escuchar cada propuesta antes de aceptarla y volver al patrón anterior.
-
-[Drumify y Groove de Magenta Studio](https://magenta.withgoogle.com/studio) documentan dos tareas útiles para este diseño. La primera convierte una secuencia rítmica en un acompañamiento y la segunda ajusta el momento y la fuerza de los golpes. Habría que comprobar por separado el rendimiento en 3/4 y 6/8. La rejilla actual representa intensidades y corcheas, así que los pequeños desplazamientos de tiempo requerirían ampliar el formato.
-
-Para evaluar el prototipo usaría la misma entrada con el patrón manual y las dos propuestas. Comprobaría si respetan el primer pulso, si dejan sitio para la mano izquierda y si el intérprete puede mantener el tempo al repetir 16 compases. La aceptación sería explícita y los datos de entrada se limitarían a golpes, sin grabaciones ni letras.
-
-Esta función de IA sigue siendo una propuesta. Sound bloqueó la prueba de generación de audio. Los patrones que hay en la aplicación se editan y se reproducen localmente.
+Para probar el editor de principio a fin, usa `just probar-ensayo`. Si faltan los navegadores de Playwright, instálalos una vez con `uv run --with playwright playwright install chromium webkit`. La prueba usa una casa temporal, respuestas controladas del asistente, audio silenciado, un micro sintético y una salida de piano simulada. La prueba física del retardo Bluetooth y de los altavoces sigue siendo independiente.

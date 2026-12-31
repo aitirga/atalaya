@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
 import { canRecord, openMicrophone } from "./recorder.js";
-import { Pulse } from "./songs-pulse.js";
+import { Pulse, grooveOf } from "./songs-pulse.js";
 import { Ear, Follower, HOP, scoreOf } from "./songs-ear.js";
 
 // As it is: what cleans a voice takes the piano for noise.
@@ -88,6 +88,7 @@ export function useSongMic() {
   return {
     state, problem, bpm, audio, start, stop, resetPulse,
     rate: input.current?.mic?.rate,
+    groove: (meter) => grooveOf(input.current?.pulse?.hits || [], bpm, meter),
     backing: (on) => { playing.current = on; resetPulse(); },
   };
 }

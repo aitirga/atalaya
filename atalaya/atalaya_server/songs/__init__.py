@@ -40,7 +40,7 @@ from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..reminders import person_phones
 from ..viewer import normalize_address
-from . import audio, batches, catalog, finder, pdf, printer, reader, sources
+from . import arrangement, audio, batches, catalog, finder, pdf, printer, reader, sources
 from .beside import Beside, compare
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import clean_song, from_text, sounds, words
@@ -171,6 +171,7 @@ def setup(
             left.unlink(missing_ok=True)
     jobs: set[asyncio.Task[None]] = set()
     reading = asyncio.Semaphore(3)
+    arranging = asyncio.Semaphore(3)
     printing = asyncio.Lock()
     searching = asyncio.Semaphore(3)
     printed: dict[str, bytes] = {}  # the last books made, by what they hold
@@ -511,15 +512,15 @@ def setup(
         jobs.add(job)
         job.add_done_callback(jobs.discard)
 
-    def spend(request: web.Request) -> None:
+    def spend(request: web.Request, *, music: bool = False) -> None:
         if not assistant.enabled:
-            raise web.HTTPServiceUnavailable(text="Falta la clave de OpenAI en la configuración de Atalaya")
-        if len(jobs) >= 40:
+            raise web.HTTPServiceUnavailable(text="Configura la IA de Atalaya para poder usarla.")
+        if not music and len(jobs) >= 40:
             raise web.HTTPTooManyRequests(text="Hay muchas fotos en curso. Espera un momento.")
         try:
             assistant.budget.take("quick", request.remote or "")
         except ai.BudgetError as error:
-            raise web.HTTPTooManyRequests(text="Se ha llegado al límite de lecturas. Espera unos minutos.") from error
+            raise web.HTTPTooManyRequests(text="Se ha llegado al límite de peticiones. Espera unos minutos.") from error
 
     async def add_photo(request: web.Request) -> web.Response:
         _same_origin(request)
@@ -618,6 +619,49 @@ def setup(
         except Stale:
             return web.json_response({"ok": False, "stale": True, "song": song}, status=409, headers=PRIVATE)
         return web.json_response({"ok": True, "rev": song["rev"], "changed": song["changed"]}, headers=PRIVATE)
+
+    async def rehearsal(request: web.Request) -> web.Response:
+        _same_origin(request)
+        kept = songs.rehearsal(need(request)["id"])
+        return web.json_response({"ok": True, **kept, "ai": assistant.enabled and not demo}, headers=PRIVATE)
+
+    async def save_rehearsal(request: web.Request) -> web.Response:
+        _same_origin(request)
+        body = await _object(request)
+        ident = need(request)["id"]
+        rev = body.get("rev")
+        if type(rev) is not int or rev < 0:
+            raise web.HTTPBadRequest(text="Falta la versión del arreglo.")
+        try:
+            kept = songs.rehearse(ident, rev, arrangement.clean(body.get("arrangement")))
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error)) from error
+        except Stale:
+            return web.json_response(
+                {"ok": False, "stale": True, **songs.rehearsal(ident)}, status=409, headers=PRIVATE
+            )
+        return web.json_response({"ok": True, **kept}, headers=PRIVATE)
+
+    async def generate_rehearsal(request: web.Request) -> web.Response:
+        _same_origin(request)
+        need(request)
+        if demo:
+            raise web.HTTPServiceUnavailable(text="En la demo puedes usar el generador local.")
+        try:
+            data = arrangement.brief(await _object(request, 4096))
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error)) from error
+        if arranging.locked():
+            raise web.HTTPTooManyRequests(text="Hay varios arreglos en curso. Espera un momento.")
+        spend(request, music=True)
+        async with arranging:
+            try:
+                choices = await arrangement.generate(assistant, data)
+            except (ai.AssistantError, TimeoutError, ValueError) as error:
+                raise web.HTTPBadGateway(
+                    text="La IA no ha devuelto dos variaciones utilizables. Prueba de nuevo o usa el generador local."
+                ) from error
+        return web.json_response({"ok": True, "choices": choices}, headers=PRIVATE)
 
     async def remove(request: web.Request) -> web.Response:
         _same_origin(request)
@@ -1178,6 +1222,9 @@ def setup(
             web.get(f"{BASE}/share.pdf", poster, allow_head=False),
             web.put(BASE + "/{song:[0-9a-f]{12}}", change),
             web.delete(BASE + "/{song:[0-9a-f]{12}}", remove),
+            web.get(BASE + "/{song:[0-9a-f]{12}}/arrangement", rehearsal, allow_head=False),
+            web.put(BASE + "/{song:[0-9a-f]{12}}/arrangement", save_rehearsal),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/arrangement/generate", generate_rehearsal),
             web.post(BASE + "/{song:[0-9a-f]{12}}/back", bring_back),
             web.post(BASE + "/{song:[0-9a-f]{12}}/read", read_again),
             web.post(BASE + "/{song:[0-9a-f]{12}}/before", go_back),
