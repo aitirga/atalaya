@@ -16,14 +16,26 @@ Cuando una parte tiene compases propios, la posición de la línea puede ser apr
 
 Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de piano](http://127.0.0.1:18218/#/casa/tools/canciones/e05a70000001/ensayo). La primera sesión empieza con cinco partes y trece compases a 96 BPM. Prueba **Inversiones** en bucle y después **Canción** para escuchar los cambios de instrumentación. El servidor solo escucha en este ordenador y conserva el arreglo de Taller de piano en `~/.local/share/atalaya/ensayo-preview/18218.json`. El resto de la demo se reinicia al pararla. Para probar el ejercicio inicial sin tocar tu arreglo, ejecuta `just ensayo-temporal` y usa el enlace del puerto 18220.
 
+## Probar ritmos y bajos
+
+1. En el ensayo pulsa **Estilos**. Elige un compás y uno de los 16 estilos. Prueba **Funk**, **Grupo** y **Escuchar**. Mientras suena, ajusta el volumen de escucha o toca otro estilo para compararlos sobre los acordes de la parte seleccionada. **Cerrar sin cambios** descarta la prueba.
+2. Elige **Batería**, **Batería y bajo**, **Grupo** o **Mis pistas**. Grupo añade guitarra y reparte cuerdas y fondo según la parte. Mis pistas respeta los instrumentos activos de cada parte. Los volúmenes se conservan. Donde falten acordes solo oirás la percusión.
+3. En **Bajo**, prueba **Nota base**, **Quintas**, **Octavas** o **Enlace**. El primer ataque de cada acorde respeta el bajo escrito, incluso en las inversiones. Con varios ataques, Enlace busca una nota del acorde próxima al siguiente bajo. En un bucle tiene en cuenta la vuelta al inicio.
+4. Ajusta la intensidad. En 4/4 y 3/4, subir **Swing** retrasa la segunda corchea de cada pulso. Puedes activar remates de batería cada cuatro compases y al cierre de la parte. Los BPM de cada estilo son orientativos. Marca **Usar … BPM en toda la canción** para adoptar ese tempo.
+5. Pulsa **Aplicar a esta parte** o elige **Toda la canción**. Puedes aligerar la introducción, los puentes y el final, y reforzar los estribillos. Si cambias de compás se adapta toda la canción. Los acordes y el número de compases se mantienen. **Deshacer arreglo** revierte la operación completa.
+
 ## Escucha y mezcla en directo
 
-En **Ensayo** y al dirigir **En directo** tienes la misma barra roja sobre la hoja. El volumen de escucha va del 0 al 600 %. Sube poco a poco con **+** o arrastra el deslizador. Pulsa el porcentaje para volver al 100 % y el altavoz para silenciar o recuperar el nivel anterior. El navegador recuerda tu preferencia. La amplificación se aplica a la escucha, con un limitador de picos. El volumen físico del iPad, la mezcla guardada y el archivo WAV son independientes.
+Al dirigir una canción, el acompañamiento empieza apagado. Pulsa **+ Acompañamiento** para mostrar los controles y **Tocar** cuando quieras empezar. Vuelve a pulsar **Acompañamiento** o usa **Apagar acompañamiento** en el mezclador. Se paran tanto la banda como el ritmo en bucle y se ocultan sus controles. Puedes seguir leyendo, desplazarte y usar el seguimiento por micrófono.
+
+La casilla **En directo** junto a **Estilos** guarda esa decisión por canción en el navegador. Si aún no has elegido y ensayas con sonido mediante **Tocar**, la próxima vez verás los controles. Abrir la hoja, guardar un arreglo, escuchar una prueba, la cuenta de entrada o tocar con el volumen a cero no los activan. Si lo apagas tú, seguirá apagado aunque vuelvas a ensayar. La reproducción siempre requiere un toque.
+
+Con el acompañamiento activo tienes la misma barra roja sobre la hoja que en **Ensayo**. El volumen de escucha va del 0 al 600 %. Sube poco a poco con **+** o arrastra el deslizador. Pulsa el porcentaje para volver al 100 % y el altavoz para silenciar o recuperar el nivel anterior. El navegador recuerda tu preferencia. La amplificación se aplica a la escucha, con un limitador de picos. El volumen físico del iPad, la mezcla guardada y el archivo WAV son independientes.
 
 - **Mezcla** abre una ventana flotante. En pantallas estrechas busca el botón de los dos deslizadores junto a **Tocar**. Muévela por su cabecera con el dedo o las flechas. Puedes seguir tocando, cambiar de línea o cerrar la ventana mientras suena el acompañamiento.
 - Toca el nombre de una pista para activarla o silenciarla. Arrastra su control para ajustar el nivel. La cabecera indica qué parte estás mezclando. Durante el ensayo los cambios se guardan con esa parte siguiendo tus preferencias de guardado.
 - En directo partes del último arreglo guardado en Atalaya. Si aún no tienes arreglo, puedes tocar con la propuesta inicial. Al cambiar el tono también se transporta el acompañamiento. El público sigue viendo la letra. Solo quien dirige controla la mezcla.
-- En directo los cambios de pistas y niveles son temporales. Si quieres que los siguientes ajustes afecten a todas las partes, marca **Aplicar cambios a toda la canción**. **Restaurar mezcla** recupera los niveles y las pistas del inicio. Al cambiar de canción o salir del directo se descartan estos retoques. Para conservar cambios, usa **Editar** y guárdalos en el ensayo.
+- En directo el selector **Estilo** del mezclador ofrece ritmos del mismo compás. Conserva el tempo, las pistas activas y sus niveles. El cambio entra en el próximo compás que aún no se haya preparado. Los cambios de estilo, pistas y niveles son temporales. Si quieres que los siguientes ajustes afecten a todas las partes, marca **Aplicar cambios a toda la canción**. **Restaurar mezcla** recupera el arreglo del inicio. Al cambiar de canción o salir del directo se descartan estos retoques. Para conservar cambios, usa **Editar** y guárdalos en el ensayo.
 
 ## Montar un ensayo
 
@@ -49,8 +61,8 @@ Si **Tocar** está desactivado, comprueba los compases elegidos. Un pasaje en bl
 
 Selecciona una parte con acordes y pulsa **Generar**. Elige solo las pistas que quieras cambiar. Para probar un arreglo, activa guitarra y cuerdas, pide «Guitarra arpegiada suave y cuerdas sostenidas que dejen espacio al piano» y escucha **A** y **B**. El color marca las diferencias entre propuestas. Con **Ajustar** recuperas el texto y las pistas elegidas. Puedes aplicar una propuesta a esa parte, añadirla como variación o cerrar sin cambios. En las partes sin acordes puedes generar batería.
 
-- **IA de Atalaya** admite una descripción de hasta 240 caracteres. Usa el asistente configurado en la casa y su cuota de peticiones rápidas. Envía la descripción, los instrumentos seleccionados, el tipo de parte, la cantidad de compases, tempo, métrica y rejilla de ataques. Evita poner datos privados en el texto. No se adjuntan título, letra, acordes, fotos ni audio. El modelo propone patrones originales de un compás y la técnica de guitarra. El servidor valida las respuestas y el navegador toca esos patrones sobre los acordes del arreglo.
-- **Local** está disponible también en la demo. Usa un modelo de Markov de primer orden con ejemplos de práctica y patrones de la propia edición, condicionado por la posición en el compás y la intensidad elegida. Ofrece dos variaciones sin consultar servicios externos. La síntesis de los cinco instrumentos se realiza en el dispositivo en ambos modos.
+- **IA de Atalaya** admite una descripción de hasta 240 caracteres. Usa el asistente configurado en la casa y su cuota de peticiones rápidas. Envía la descripción, los instrumentos seleccionados, el tipo de parte, la cantidad de compases, tempo, métrica y rejilla de ataques. Evita poner datos privados en el texto. No se adjuntan título, letra, acordes, fotos ni audio. El modelo propone patrones originales de un compás, técnica de guitarra, movimiento del bajo y remates para las pistas elegidas. El servidor valida las respuestas y el navegador toca esos patrones sobre los acordes del arreglo.
+- **Local** está disponible también en la demo. Puedes abrirlo desde **Estilos → Variaciones** para partir de un estilo concreto, o elegir **Automático**. Combina acentos de la canción con el patrón elegido, coordina el bajo con el bombo y aprovecha huecos para la guitarra. Ajusta la intensidad según el tipo de parte. Pulsa **Otra pareja** para generar dos propuestas nuevas sin consultar servicios externos. La síntesis de los cinco instrumentos se realiza en el dispositivo en ambos modos.
 - Con **Detectar**, empieza por el primer pulso del compás y marca al menos cinco pulsos. Si se reconocen suficientes ataques, puedes pasar los acentos al charles antes de generar la variación. La rejilla es de corcheas. Se necesita elegir el compás y revisar los acentos, en especial si hay síncopas.
 
 ## Tocar los acordes con un piano MIDI
@@ -83,10 +95,10 @@ Si hay cambios en otro dispositivo, Atalaya pausa el guardado automático. **Abr
 
 ## Un bucle rápido
 
-Si diriges **En directo**, encontrarás **Ritmo** junto al tono en el iPad o en la barra inferior del móvil. La base solo suena en el dispositivo que la inicia y en la salida de audio que tenga elegida.
+Si diriges **En directo**, activa **Acompañamiento** y encontrarás **Ritmo** junto al tono en el iPad o en la barra inferior del móvil. La base solo suena en el dispositivo que la inicia y en la salida de audio que tenga elegida.
 
 1. Elige **Marcar** al menos tres veces a pulso, mueve el deslizador o pulsa **Detectar** y toca cinco o más pulsos regulares. Si ya tienes **Me sigue** activo, toca **Usar … BPM** para tomar su medida sin abrir otro micro.
-2. Elige el compás. Pop y Balada van en 4/4, Vals en 3/4 y Balanceo en 6/8. En 6/8 marca dos pulsos grandes por compás. Si el micro cuenta las subdivisiones, usa **½**. Si agrupa dos pulsos, usa **×2**.
+2. Elige el compás para ver los ritmos disponibles. Hay nueve en 4/4, tres en 3/4 y cuatro en 6/8. En 6/8 marca dos pulsos grandes por compás. Si el micro cuenta las subdivisiones, usa **½**. Si agrupa dos pulsos, usa **×2**.
 3. Edita el bombo, la caja y el charles. Cada toque en una casilla alterna silencio, golpe y acento. Al tocar el estilo se restaura su patrón. El dispositivo recuerda el último ajuste por canción.
 4. Activa **Un compás de entrada** y pulsa **Tocar en bucle**. Puedes cerrar el panel y seguir leyendo la hoja. Pulsa el botón rojo para parar. El tempo queda fijo desde el arranque para que el micro no se persiga a sí mismo. Si quieres otro, para y vuelve a medir.
 5. Para llevarte la base, elige 1, 8, 32 o 64 compases y pulsa **WAV**. El archivo mono PCM de 16 bits a 24 kHz contiene la base a nivel fijo. La entrada y el volumen de escucha solo se aplican al tocar en la página.
@@ -111,7 +123,7 @@ El pulso se estima a partir de ataques, en ventanas de 10 ms. Se comparan pulsos
 
 ### Coste de repetir un compás
 
-El reproductor reutiliza el audio de cada compás mientras coincidan su tempo, métrica, acordes y patrones. El volumen y el silencio siguen respondiendo al momento. El audio reutilizable ocupa como máximo 10 MiB por reproducción y se descarta al parar.
+El reproductor reutiliza el audio de cada compás mientras coincidan su tempo, métrica, acordes, patrones, técnicas y remates. Con el bajo de enlace también se comprueba el acorde de destino. El volumen y el silencio siguen respondiendo al momento. El audio reutilizable ocupa como máximo 10 MiB por reproducción y se descarta al parar.
 
 En una prueba local de Chromium y WebKit se repitieron diez veces los cuatro compases de **Inversiones**, a 96 BPM y con cinco pistas. Antes se creaban 200 bloques de audio. Ahora bastan 15 porque hay tres compases distintos. Son 3,6 MB de muestras creadas en total frente a 48 MB, un 92,5 % menos. La medida suma las muestras creadas durante toda la prueba. No se midieron la memoria máxima del navegador ni la latencia del altavoz.
 

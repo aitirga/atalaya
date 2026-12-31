@@ -2,6 +2,7 @@
 // One row per voice, one character per eighth, just like the small drum machine in the stand.
 import { readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
 import { PATTERNS, division } from "./songs-rhythm.js";
+import { BASSES, styleRows, stylesFor } from "./songs-styles.js";
 import { MIN_BPM, MAX_BPM } from "./songs-pulse.js";
 
 export const MAX_PARTS = 48, MAX_BARS = 512, PART_BARS = 64;
@@ -45,6 +46,10 @@ export function validPlan(plan) {
     if (!part || typeof part.id !== "string" || !/^[a-z0-9-]{1,40}$/.test(part.id) || ids.has(part.id) ||
         typeof part.name !== "string" || !part.name || part.name !== cleanName(part.name) ||
         !Object.hasOwn(KINDS, part.kind) || !["strum", "pick"].includes(part.guitar) ||
+        ("style" in part && (typeof part.style !== "string" || !/^[a-z0-9-]{1,32}$/.test(part.style))) ||
+        ("bass" in part && !BASSES.some(({ value }) => value === part.bass)) ||
+        ("fills" in part && typeof part.fills !== "boolean") ||
+        ("swing" in part && (!Number.isInteger(part.swing) || part.swing < 50 || part.swing > (plan.meter === "6/8" ? 50 : 67))) ||
         !Array.isArray(part.bars) || !part.bars.length || part.bars.length > PART_BARS) return false;
     ids.add(part.id);
     total += part.bars.length;
@@ -60,7 +65,7 @@ export function validPlan(plan) {
 
 // A PUT may have succeeded even if its answer never arrived. Python serializes
 // the same fields in a different order from a new part built in the browser.
-const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on"];
+const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on", "style", "bass", "swing", "fills"];
 export const samePlan = (a, b) => a === b || !!a && !!b && JSON.stringify(a, FIELDS) === JSON.stringify(b, FIELDS);
 
 export function newPart(pattern, kind = "verse", name = KINDS[kind]) {
@@ -73,6 +78,7 @@ export function newPart(pattern, kind = "verse", name = KINDS[kind]) {
     levels: [72, 65, 66, 52, 48],
     on: [true, false, false, false, false],
     guitar: "strum",
+    ...(pattern.swing > 50 && { swing: pattern.swing }),
   };
 }
 
@@ -149,7 +155,10 @@ export function changeMeter(plan, meter) {
     }
     return cells.join("");
   };
-  return { ...plan, meter, parts: plan.parts.map((part) => ({ ...part, rows: part.rows.map(adapt) })) };
+  if (meter === plan.meter) return plan;
+  return { ...plan, meter, parts: plan.parts.map(({ style, swing, ...part }) => ({
+    ...part, ...(meter !== "6/8" && swing && { swing }), rows: part.rows.map(adapt),
+  })) };
 }
 
 export function proposal(part, choice, selected) {
@@ -160,6 +169,8 @@ export function proposal(part, choice, selected) {
     next.levels[i] ||= 55;
     for (const row of rows) next.rows[row] = choice.rows[row];
     if (key === "guitar") next.guitar = choice.guitar;
+    if (key === "bass" && choice.bass) next.bass = choice.bass;
+    if (key === "drums" && choice.fills != null) next.fills = choice.fills;
   });
   return next;
 }
@@ -168,64 +179,66 @@ export function brief(plan, part, tracks, style) {
   return { meter: plan.meter, bpm: plan.bpm, kind: part.kind, bars: part.bars.length, rows: part.rows, tracks, style };
 }
 
-// The local option learns first-order transitions from the current part, its neighbours and simple
-// original exercises, separately for strong and weak eighths. No request or recording is needed.
-const examples = {
-  "4/4": [
-    ["20001000", "20000101", "20011010"], ["00002000", "00100010", "00100121"], ["10101010", "21112111", "21121121"],
-    ["20000000", "20001000", "20010110"], ["10001000", "20110101", "21101101"],
-    ["10000000", "10001000", "20000100"], ["10000000", "20000000", "10001000"],
-  ],
-  "3/4": [
-    ["200000", "200010", "201001"], ["000010", "001010", "002011"], ["101010", "211010", "211211"],
-    ["100000", "200010", "200101"], ["200010", "201010", "211011"],
-    ["100000", "100010", "201000"], ["100000", "200000", "100010"],
-  ],
-  "6/8": [
-    ["200100", "200001", "201101"], ["000100", "000200", "001201"], ["100100", "211211", "211121"],
-    ["100000", "200100", "201101"], ["100100", "201101", "211210"],
-    ["100000", "100100", "200010"], ["100000", "200000", "100100"],
-  ],
-};
-
-function sampleRow(plan, part, row, energy, random) {
+// Start from a coherent ensemble. Vary weak subdivisions together, using
+// the song's accents as candidates. Never rebuild a track the user locked.
+export function localChoices(plan, part, tracks, energy, random = Math.random, styleId = null, previous = []) {
+  const options = stylesFor(plan.meter);
+  const preferred = options.find((style) => style.id === (styleId ?? part.style));
+  const choose = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  const base = preferred ?? choose(options);
+  const contrast = preferred ?? choose(options.filter((style) => style !== base));
   const group = division(plan);
-  const study = examples[plan.meter][row];
-  const training = [...study, study[energy], study[energy], part.rows[row], ...new Set(plan.parts.map((p) => p.rows[row]))];
-  let out = "";
-  for (let i = 0; i < study[0].length; i++) {
-    const weights = [0, 0, 0];
-    for (const pattern of training) {
-      for (let j = 0; j < pattern.length; j++) {
-        if ((i === 0) !== (j === 0) || i % group !== j % group) continue;
-        const matches = !i || pattern[j - 1] === out[i - 1];
-        weights[Number(pattern[j])] += (j === i ? 4 : 1) * (matches ? 3 : 1);
-      }
-    }
-    weights[0] *= [1.8, 1, 0.6][energy];
-    weights[2] *= [0.6, 1, 1.4][energy];
-    const n = random() * (weights[0] + weights[1] + weights[2]);
-    out += n < weights[0] ? "0" : n < weights[0] + weights[1] ? "1" : "2";
-  }
-  // An empty row is not useful as a proposal. Keep a clear first pulse for the held layers.
-  if (!out.replaceAll("0", "")) return study[energy];
-  return row >= 3 && out[0] === "0" ? "1" + out.slice(1) : out;
-}
-
-export function localChoices(plan, part, tracks, energy, random = Math.random) {
+  const weak = [...part.rows[0]].map((_, i) => i).filter((i) => i % group);
   const indices = TRACKS.filter(({ key }) => tracks.includes(key)).flatMap(({ rows }) => rows);
-  const create = (intensity) => {
+  const create = (style, second) => {
     const rows = [...part.rows];
-    for (const i of indices) rows[i] = sampleRow(plan, part, i, intensity, random);
-    return { rows, guitar: intensity === 0 ? "pick" : "strum" };
+    const drive = Math.max(0, Math.min(2, energy + (part.kind === "chorus" ? 1 : ["intro", "bridge", "end"].includes(part.kind) ? -1 : 0)));
+    const shape = styleRows(style, drive).map((row) => [...row]);
+    const size = rows[0].length;
+    const nearby = choose(plan.parts);
+    const reply = choose(weak);
+    for (const i of indices) {
+      const row = shape[i];
+      if (i < 5) {
+        for (const j of weak) {
+          const accent = nearby.rows[i][j];
+          if (accent !== "0" && random() < [0.08, 0.19, 0.34][drive]) row[j] = "1";
+        }
+      }
+      if (i === 0 && second) row[reply] = "1";
+      if (i === 3) {
+        row[0] = "2";
+        for (const j of weak) if (rows[0][j] !== "0" && random() < [0.35, 0.65, 0.9][drive]) row[j] = "1";
+        if (second) row[reply] = "1";
+      }
+      if (i === 4 && second) {
+        const spaces = weak.filter((j) => rows[3][j] === "0");
+        row[spaces.length ? choose(spaces) : reply] = "1";
+      }
+      // Long layers articulate at most once more, with a different entrance
+      // for strings and pad so they don't double every attack.
+      if (i >= 5 && second) row[i === 5 ? Math.floor(size / 2) : size - group] = i === 5 ? "2" : "1";
+      rows[i] = row.join("");
+    }
+    const guitar = second && style.guitar === base.guitar ? (base.guitar === "pick" ? "strum" : "pick") : style.guitar;
+    const bass = second && style.bass === base.bass ? (base.bass === "connect" ? "octave" : "connect") : style.bass;
+    return { rows, guitar, bass, fills: second && part.bars.length > 1 };
   };
-  const a = create(energy), b = create(energy === 2 ? 1 : energy + 1);
-  if (tracks.includes("guitar")) b.guitar = a.guitar === "pick" ? "strum" : "pick";
-  if (indices.every((i) => a.rows[i] === b.rows[i])) {
+  const a = create(base, false), b = create(contrast, true);
+  const same = (left, right) => right && indices.every((i) => left.rows[i] === right.rows[i]);
+  // A fixed style and sparse tracks can produce an identical pair. In that
+  // case change a single pickup or sustained accent, never a locked row.
+  if (indices.length && same(a, previous[0])) {
     const i = indices[0];
-    const at = Math.floor(b.rows[i].length / 2);
-    const accent = b.rows[i][at] === "2" ? "1" : "2";
-    b.rows[i] = b.rows[i].slice(0, at) + accent + b.rows[i].slice(at + 1);
+    const at = i >= 5 ? 0 : choose(weak);
+    const hit = a.rows[i][at] === "1" ? "2" : "1";
+    a.rows[i] = a.rows[i].slice(0, at) + hit + a.rows[i].slice(at + 1);
+  }
+  if (indices.length && same(a, b)) {
+    const i = indices[0];
+    const at = i >= 5 ? Math.floor(b.rows[i].length / 2) : choose(weak);
+    const hit = b.rows[i][at] === "2" ? "1" : "2";
+    b.rows[i] = b.rows[i].slice(0, at) + hit + b.rows[i].slice(at + 1);
   }
   return [a, b];
 }

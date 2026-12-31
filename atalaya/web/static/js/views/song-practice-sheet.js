@@ -55,11 +55,12 @@ export function PracticeSheet({ song, notation, workspace, desk, wide, setWide, 
   useAwake(!live && (band.playing || wide));
   useWide(desk, wide, setWide);
   const onSection = useMemo(() => (...args) => latest.current(...args), []);
+  const interactive = byEar || !!seek;
   const paper = useMemo(() => read
     ? html`<${SongSheet} song=${song} mine notation=${notation} steps=${steps}
-        now=${section} currentLine=${row} currentChord=${index} onSection=${onSection} />`
+        now=${section} currentLine=${row} currentChord=${index} onSection=${interactive ? onSection : null} />`
     : workspace.paper(onSection),
-    [read, song, notation, steps, read && section, read && row, read && index, workspace.paper]);
+    [read, song, notation, steps, read && section, read && row, read && index, interactive, workspace.paper]);
   const what = useMemo(() => ({ song, notation, steps, read, details }), [song, notation, steps, read, details]);
   // The editable paper doesn't re-render on a beat. Move only the highlight.
   useLayoutEffect(() => {
@@ -77,7 +78,7 @@ export function PracticeSheet({ song, notation, workspace, desk, wide, setWide, 
     };
   }, [paper, section, row, index, size, read]);
   useLayoutEffect(() => {
-    if (!follow || editing || adding || details || byEar || workspace.rolling) return;
+    if (!interactive || !follow || editing || adding || details || byEar || workspace.rolling) return;
     const pane = box.current?.firstElementChild;
     if (!pane) return;
     const show = (smooth) => {
@@ -88,20 +89,21 @@ export function PracticeSheet({ song, notation, workspace, desk, wide, setWide, 
     const watch = new ResizeObserver(() => show(false));
     watch.observe(pane);
     return () => watch.disconnect();
-  }, [section, row, index, follow, size, wide, band.playing, what, editing, adding, details, byEar, workspace.rolling]);
+  }, [section, row, index, follow, size, wide, band.playing, what, editing, adding, details, byEar, interactive, workspace.rolling]);
   const expand = wide ? "Reducir atril" : "Ampliar atril";
-  const problem = (wide || live) && (band.output.warning || band.error || (!available ? "Activa una pista con volumen en el mezclador." : ""));
+  const problem = seek && (wide || live) && (band.output.warning || band.error || (!available ? "Activa una pista con volumen en el mezclador." : ""));
   const hint = adding ? "Toca la letra donde quieres añadir el acorde." : editing ? "Edita la hoja sin parar la música." :
     !link ? "Esta parte del arreglo no tiene sección en la hoja." :
     !link.exact && !link.split ? "El arreglo tiene compases propios. La posición en la hoja es aproximada." :
     "Toca la letra para empezar ahí. Mantenla pulsada para editarla. Toca o arrastra un acorde.";
   return html`<section class="sa-score" aria-label=${live ? "Hoja en directo" : "Hoja de ensayo"}>
     <div class="sa-sheet-bar">
-      ${wide ? html`<strong>${song.title || "Sin título"}</strong>` : workspace.tools}
+      ${wide && !live ? html`<strong>${song.title || "Sin título"}</strong>` : workspace.tools}
+      ${wide && live && html`<strong>${song.title}</strong>`}
       <div class="sa-view">
         <${StandSize} size=${size} setSize=${setSize} />
-        <button type="button" class="btn small sa-follow" aria-pressed=${String(follow)} aria-label="Seguir el compás"
-          title="Desplazar la hoja al tocar" onClick=${() => setFollow(!follow)}><${Icon} name=${follow ? "eye" : "eyeoff"} />Seguir</button>
+        ${seek && html`<button type="button" class="btn small sa-follow" aria-pressed=${String(follow)} aria-label="Seguir el compás"
+          title="Desplazar la hoja al tocar" onClick=${() => setFollow(!follow)}><${Icon} name=${follow ? "eye" : "eyeoff"} />Seguir</button>`}
         <button type="button" class="round sa-expand" aria-label=${expand} title=${expand} onClick=${() => {
           if (!wide && !live) workspace.close();
           setWide(!wide);

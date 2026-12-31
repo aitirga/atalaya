@@ -1221,6 +1221,12 @@ async def test_bad_rehearsals_never_partially_replace_a_save(api):
         await api.call("PUT", path, 400, rev=1, arrangement={**valid, **bad})
     for bad in [
         {"bars": [["unknown"]]},
+        {"bass": "unknown"},
+        {"swing": 68},
+        {"swing": False},
+        {"fills": 1},
+        {"style": "invalid id"},
+        {"style": None},
         {"bars": [["F"] * 5]},
         {"bars": [[]] * 65},
         {"levels": [True] * 5},
@@ -1236,6 +1242,18 @@ async def test_bad_rehearsals_never_partially_replace_a_save(api):
     assert (await api.call("GET", path))["arrangement"] == valid
     other = await api.client.put(path, json={"rev": 1, "arrangement": valid}, headers={"Origin": "https://example.org"})
     assert other.status == 403
+
+
+async def test_optional_playing_techniques_survive_saving_and_reopening(api):
+    part = {**rehearsal_part(), "bass": "connect", "swing": 62, "fills": True, "style": "swing"}
+    ident = api.store.add(SHEET)["id"]
+    path = f"/api/songs/{ident}/arrangement"
+    plan = {"bpm": 110, "meter": "4/4", "parts": [part]}
+    saved = await api.call("PUT", path, rev=0, arrangement=plan)
+    assert saved["arrangement"] == Songs(api.folder).rehearsal(ident)["arrangement"] == plan
+    with_six = {**part, "rows": [row[:6] for row in part["rows"]]}
+    await api.call("PUT", path, 400, rev=1, arrangement={**plan, "meter": "6/8", "parts": [with_six]})
+    assert (await api.call("GET", path))["rev"] == 1
 
 
 def arrangement_request():
@@ -1292,18 +1310,27 @@ async def test_rehearsal_generation_rejects_bad_input_and_bad_model_answers(api)
     await api.call("POST", path, 503, **valid)
     api.assistant.enabled = True
     six = {**valid, "tracks": ["drums"], "rows": ["000000"] * 7, "meter": "6/8"}
-    take = {"kick": "200001", "snare": "000200", "hat": "211211"}
+    take = {"kick": "200001", "snare": "000200", "hat": "211211", "fills": True}
     for answer in [
         None,
         {},
         {"a": take},
         {"a": take, "b": take},
         {"a": take, "b": {**take, "kick": "22222222"}},
-        {"a": take, "b": dict.fromkeys(take, "000000")},
+        {"a": take, "b": {**take, "fills": 1}},
+        {"a": take, "b": {**dict.fromkeys(take, "000000"), "fills": False}},
     ]:
         api.assistant.structured.return_value = answer
         await api.call("POST", path, 502, **six)
     api.assistant.structured.return_value = {"a": take, "b": {**take, "hat": "110110"}}
     assert (await api.call("POST", path, **six))["choices"][1]["rows"][2] == "110110"
+    bass = {**six, "tracks": ["drums", "bass"]}
+    a = {**take, "bass": "200100", "movement": "fifth"}
+    api.assistant.structured.return_value = {"a": a, "b": {**a, "movement": "invalid"}}
+    await api.call("POST", path, 502, **bass)
+    api.assistant.structured.return_value = {"a": a, "b": {**a, "movement": "connect", "fills": False}}
+    choices = (await api.call("POST", path, **bass))["choices"]
+    assert [(one["bass"], one["fills"]) for one in choices] == [("fifth", True), ("connect", False)]
+    assert set(api.assistant.structured.await_args.args[2]["properties"]["a"]["properties"]) == set(a)
     api.assistant.structured.side_effect = AssistantError("private message")
     assert b"private" not in await api.call("POST", path, 502, **six)

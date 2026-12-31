@@ -4,6 +4,7 @@
 
 import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Performance } from "./song-performance.js";
+import { useLiveBacking } from "./song-transport.js";
 import { listen, useAwake } from "../../songbook/follow.js";
 import { keyOf, shiftKey, showChord } from "../../songbook/model.js";
 import { SongSheet } from "../../songbook/sheet.js";
@@ -136,6 +137,7 @@ function useMoving({ send, ...where }) {
 /** On a phone: the song in the page, with the controls at its foot. */
 function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
   const paper = useRef(null);
+  const backing = useLiveBacking(song.id);
   const scroller = () => paper.current?.firstElementChild;
   useTurn(song, live, send, scroller);
   const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => paper.current?.querySelector(".sb-sheet"), inset: [10, 14] });
@@ -146,11 +148,11 @@ function Singing({ song, number, live, notation, home, send, back, leave, return
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${number}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button></div>
     <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(scroller()?.scrollTop || 0)} />
-    <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${paper} returned=${returned} ear=${ear} roll=${roll} />
+    <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${paper} returned=${returned} ear=${ear} roll=${roll} backing=${backing} />
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-    <${Rhythm} key=${song.id} id=${song.id} ear=${ear} compact />
+    ${backing.on && html`<${Rhythm} key=${song.id} id=${song.id} ear=${ear} compact />`}
     <${Listen} ear=${ear} />
     ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
     <button type="button" class="sl-next" aria-label=${live.next ? "Canción siguiente" : "No quedan más"} disabled=${!live.next} onClick=${() => send({ song: live.next })}><span>${live.next ? "Canción siguiente" : "No quedan más"}</span><${Icon} name="next" /></button>
@@ -176,6 +178,7 @@ function useMedia(query) {
 /** An iPad on the piano: nothing but the song, what it is led with, and the list. */
 function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, returned }) {
   const box = useRef(null);
+  const backing = useLiveBacking(song?.id);
   const scroller = () => box.current?.firstElementChild;
   useTurn(song, live, send, scroller);
   const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => box.current?.querySelector(".sb-sheet"), inset: [10, 14] });
@@ -202,8 +205,8 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
     <main class="sv-song">
       ${song
-        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} ear=${ear} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
-            <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${box} returned=${returned} ear=${ear} roll=${roll} />`
+        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} ear=${backing.on && ear} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
+            <${Performance} key=${song.id} song=${song} live=${live} notation=${notation} box=${box} returned=${returned} ear=${ear} roll=${roll} backing=${backing} />`
         : html`<div class="sv-idle">
             ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}
             <h2>${live.sung.length || live.trail.length ? "¿Cuál es la siguiente?" : "¿Con cuál empezamos?"}</h2>

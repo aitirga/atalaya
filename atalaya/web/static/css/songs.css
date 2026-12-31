@@ -697,9 +697,8 @@ html:has(.sl-editing-bar) .nav { display: none; } /* the bar takes its place */
 .sr-pair, .sr-styles { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sr-pair :is(select, .btn) { min-width: 0; min-height: 44px; padding: 0 6px; font-size: 14px; }
 .sr-pair select { border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: var(--surface-2); font-family: var(--font); text-align: center; }
-.sr-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.sr-styles button { display: grid; gap: 4px; padding: 10px 0; border: 0; border-radius: 14px; color: var(--text); background: var(--surface-2); font: 620 13px var(--font); }
-.sr-styles small { opacity: 0.8; font-size: 12px; }
+.sr-styles { grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); }
+.sr-styles button { min-height: 44px; padding: 6px 3px; border: 0; border-radius: 14px; color: var(--text); background: var(--surface-2); font: 620 14px var(--font); }
 .sr-styles [aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .sr-grid { display: grid; grid-template-columns: auto repeat(var(--steps), minmax(0, 1fr)); gap: 4px; align-items: center; font-size: 13px; }
 .sr-grid span { padding-right: 3px; font-weight: 580; }

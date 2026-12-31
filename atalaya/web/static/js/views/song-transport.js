@@ -1,5 +1,5 @@
 // The leader and the rehearsal desk share the same audio clock and controls.
-import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { pulses } from "../songs-arrangement.js";
@@ -10,6 +10,24 @@ import { FloatingMixer } from "./song-arranger.js";
 import { Monitor, useSongOutput } from "./song-output.js";
 import { rhythmSettings } from "./song-rhythm.js";
 
+// A draft, a saved sheet or an audition isn't a decision to bring a band on
+// stage. An explicit off survives subsequent rehearsals of this song.
+export function useLiveBacking(id) {
+  const key = `songs.liveBacking.${id}`;
+  const initial = useMemo(() => id && readPref(key), [id]);
+  const [choice, setChoice] = useState(null);
+  const value = choice && choice.id === id ? choice.value : initial;
+  const choose = (next) => {
+    writePref(key, next);
+    setChoice({ id, value: next });
+  };
+  return {
+    on: value === "on" || value === "played",
+    set: (on) => choose(on ? "on" : "off"),
+    played: () => { if (!value && !readPref(key)) choose("played"); },
+  };
+}
+
 export function listeningSettings(id) {
   const base = rhythmSettings(`songs.rhythm.${id}`);
   try {
@@ -19,7 +37,7 @@ export function listeningSettings(id) {
   return base;
 }
 
-export function useBand(editor, rhythm, practice) {
+export function useBand(editor, rhythm, practice, enabled = true) {
   const [scope, setScope] = useState(["song", "here"].includes(practice?.scope) ? practice.scope : "part");
   const [playing, setPlaying] = useState(false);
   const [cursor, setCursor] = useState(null);
@@ -33,7 +51,7 @@ export function useBand(editor, rhythm, practice) {
     setPlaying(false);
     setCursor(null);
   };
-  const output = useSongOutput(stop);
+  const output = useSongOutput(stop, enabled);
   useEffect(() => { if (output.warning) setError(""); }, [output.warning]);
   useEffect(() => {
     addEventListener("pagehide", stop);
@@ -73,7 +91,7 @@ export function useBand(editor, rhythm, practice) {
 }
 
 /** Always visible above both the stand and the arrangement. */
-export function Transport({ plan, index, band, measuring, notation, loop, start, available, mix, reset, ready = true }) {
+export function Transport({ plan, index, band, measuring, notation, loop, start, available, mix, reset, disableBacking, ready = true }) {
   const [mixing, setMixing] = useState(false);
   const trigger = useRef(null);
   const { scope, playing, cursor } = band;
@@ -116,5 +134,5 @@ export function Transport({ plan, index, band, measuring, notation, loop, start,
     </div>
   </section>
   ${mixing && html`<${FloatingMixer} part=${current} meter=${plan.meter} trigger=${trigger} dismiss=${() => setMixing(false)}
-    band=${band} reset=${reset} patch=${(edits, stroke, all) => mix(section, edits, stroke, all)} />`}`;
+    band=${band} reset=${reset} disableBacking=${disableBacking} patch=${(edits, stroke, all) => mix(section, edits, stroke, all)} />`}`;
 }

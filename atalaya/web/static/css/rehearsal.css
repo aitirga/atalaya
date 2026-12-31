@@ -133,12 +133,12 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
 .sa-title { flex: 1 1 0; min-width: 0; }
 .sa-title small { display: block; overflow: hidden; color: var(--text-2); font-size: 12.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sa-desk .btn.small, .sa-generator .btn.small, .sa-output .btn.small { min-height: 40px; }
-.sa-controls :is(select, input:not([type])), .sa-output select, .sa-generator textarea, .sa-midi select {
+.sa-controls :is(select, input:not([type])), .sa-output select, .sa-generator textarea, .sa-midi select, .sa-style-select select {
   border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px;
   min-height: 44px; font: 520 16px/1.3 var(--font); padding: 8px 10px; min-width: 0; max-width: 100%;
 }
 /* WebKit ignores the height and the background of its own select. The arrow follows the text colour. */
-.sa-desk select:not([type]), .sa-midi select {
+.sa-desk select:not([type]), .sa-midi select, .sa-style-select select {
   -webkit-appearance: none; appearance: none; padding-right: 30px; text-overflow: ellipsis; cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 0), linear-gradient(-45deg, transparent 50%, currentColor 0);
   background-position: right 16px center, right 11px center; background-size: 5px 5px; background-repeat: no-repeat;
@@ -247,6 +247,54 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sa-now .sa-monitor { order: 2; flex: 1 1 100%; }
 }
 .sa-performance { --stand: #b0242c; --play: #b0242c; min-height: 0; gap: 8px; }
+.sa-stage-tools, .sa-quick { display: flex; align-items: center; gap: 10px; }
+.sa-stage-tools small { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sa-stage-tools .sa-backing[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.sa-quick { padding: 0 4px; justify-content: space-between; }
+.sa-quick .sr-check { min-height: 44px; cursor: pointer; gap: 7px; }
+.sa-quick .sr-check input { flex: none; accent-color: var(--accent); }
+.sa-quick .btn.sa-browse {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 11px; gap: 7px; color: var(--accent); background: var(--accent-soft);
+}
+.sa-browse span { margin-left: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.sa-browse .icon { flex: none; color: inherit; }
+.panel:has(.sa-styles) { background: var(--surface-solid); }
+.panel-body:has(.sa-styles) { padding-bottom: 0; }
+.sa-styles, .sa-style-section, .sa-bass-picker, .sa-style-footer { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.sa-styles { gap: 14px; padding-top: 5px; }
+.sa-style-head, .sa-style-actions, .sa-swing, .sa-style-select {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.sa-style-select select, .sa-steps select { flex: 1; min-height: 44px; min-width: 0; max-width: 100%; }
+.sa-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sa-presets button {
+  display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; text-align: left; min-width: 0; cursor: pointer;
+  background: var(--surface-2); color: var(--text); border: 1px solid transparent; border-radius: 14px; font: 15px var(--font);
+}
+.sa-presets button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.sa-presets small, .sa-bass-picker small, .sa-style-footer small { color: var(--text-2); font: 500 13px/1.35 var(--font); }
+.sa-picture { display: grid; gap: 3px; width: 100%; margin-top: auto; padding-top: 6px; }
+.sa-picture span { display: flex; gap: 3px; }
+.sa-picture i { flex: 1; height: 3px; border-radius: 3px; background: currentColor; opacity: 0.1; }
+.sa-picture i[data-hit="1"] { opacity: 0.5; }
+.sa-picture i[data-hit="2"] { opacity: 1; }
+.sa-swing input[type="range"] { flex: 1; width: 100px; min-height: 40px; }
+.sa-swing output { min-width: 54px; text-align: end; font-variant-numeric: tabular-nums; }
+.sa-styles .sr-check, .sa-steps .sr-check { min-height: 38px; gap: 10px; cursor: pointer; }
+.sa-styles .sr-check input, .sa-steps .sr-check input { flex: none; accent-color: var(--accent); }
+.sa-styles .choice-pill, .sa-bass-picker .choice-pill { min-height: 40px; }
+.sa-style-footer {
+  position: sticky; bottom: 0; padding: 12px 0 max(16px, env(safe-area-inset-bottom));
+  background: var(--surface-solid); border-top: 1px solid var(--line); z-index: 1;
+}
+.sa-style-actions button { flex: 1 1 auto; min-height: 46px; height: auto; justify-content: center; }
+.sa-style-footer .sg-primary { width: auto; flex-grow: 2; }
+@media (max-width: 450px) {
+  .sa-presets { gap: 5px; }
+  .sa-presets button { padding: 9px 6px; font-size: 13px; }
+  .sa-style-actions button { padding-inline: 8px; font-size: 14px; }
+  .sa-quick .btn.sa-browse .icon:first-child { display: none; }
+}
 .sv-song .sa-performance { margin: 0 12px 10px 0; }
 .sv-song .sa-performance .sa-transport { position: static; flex: none; }
 .sa-performance .sa-score { flex: 1; height: auto; }
@@ -268,11 +316,15 @@ html:has(.sa-desk[data-wide]) { overflow: hidden; }
   .sa-mix-open span { display: none; }
 }
 .sa-floating {
-  position: fixed; z-index: 57; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px;
-  width: min(364px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain;
+  position: fixed; z-index: 57; display: flex; flex-direction: column; gap: 6px; padding: 0 14px 12px;
+  width: min(364px, calc(100vw - 16px)); max-height: min(var(--room, 100dvh), 100dvh - 16px); overflow: auto; overscroll-behavior: contain;
   background: var(--surface-solid); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-pop);
 }
 .sa-floating > * { flex: none; }
+@media (max-height: 850px) {
+  .sa-floating:has(.sa-style-select) { gap: 4px; padding-bottom: 7px; }
+  .sa-floating .sa-grab { padding-block: 4px; }
+}
 .sa-grab, .sa-mix-foot { justify-content: space-between; }
 .sa-grab { position: sticky; z-index: 1; top: 0; padding-block: 6px; background: var(--surface-solid); border-bottom: 1px solid var(--line); }
 .sa-grab button:first-child {

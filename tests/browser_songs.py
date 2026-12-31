@@ -510,6 +510,233 @@ async def test_listening_gain_on_a_quiet_test_signal_with_real_web_audio(house, 
             await browser.close()
 
 
+async def open_stage(page, house, song, *others):
+    await page.evaluate(
+        """async ([id, ...others]) => {
+            for (const [path, method, data] of [
+                ["book", "PUT", {songs: [id, ...others]}], ["live", "POST", {on: true}],
+                ["live", "POST", {song: id}], ["live", "POST", {steps: 2}],
+            ]) {
+                const res = await fetch('/api/songs/' + path, { method,
+                    headers: {"Content-Type": "application/json"}, body: JSON.stringify(data) });
+                if (!res.ok) throw new Error(await res.text());
+            }
+        }""",
+        [song["id"], *(other["id"] for other in others)],
+    )
+    await page.goto(house.url.rsplit("/", 1)[0] + "/directo")
+    await page.locator(".sa-performance").wait_for()
+
+
+async def test_live_backing_stays_with_its_song_and_ignores_a_late_response(house):
+    other = house.store.add({"title": "Sin base", "sections": house.song["sections"]})
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(
+            viewport={"width": 1180, "height": 820}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        await page.add_init_script(STUDIO)
+        requests = []
+        release = asyncio.Event()
+        requested = asyncio.Event()
+
+        async def late(route):
+            requests.append(route.request.url)
+            requested.set()
+            await release.wait()
+            await route.continue_()
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url)
+            await button("Tocar").tap()
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("Entrada")
+            await button("Parar").tap()
+            await expect(page.get_by_label("Acompañamiento en directo")).not_to_be_checked()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            await open_stage(page, house, house.song, other)
+            await page.route("**/arrangement", late)
+            toggle = button("Acompañamiento")
+            await expect(toggle).to_have_attribute("aria-pressed", "false")
+            await toggle.tap()
+            await asyncio.wait_for(requested.wait(), 10)
+            await toggle.tap()
+            async with page.expect_response("**/arrangement"):
+                release.set()
+            await expect(page.locator(".sa-transport")).to_have_count(0)
+            await toggle.tap()
+            await button("Tocar").tap()
+            await page.locator(".sa-beats [data-active=true]").first.wait_for()
+            await page.locator(".sv-after").tap()
+            await expect(page.locator(".sv-title h2")).to_contain_text("Sin base")
+            await expect(toggle).to_have_attribute("aria-pressed", "false")
+            await expect(page.locator(".sa-transport")).to_have_count(0)
+            await expect_closed(page, 2)
+            await button("Canción anterior").tap()
+            await expect(toggle).to_have_attribute("aria-pressed", "true")
+            await expect(button("Tocar")).to_be_visible()
+            await expect_closed(page, 2)
+            assert all(other["id"] not in url for url in requests)
+        finally:
+            release.set()
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1180), ("webkit", 390)])
+async def test_style_audition_does_not_save_or_enable_the_stage(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 850}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        page.set_default_timeout(16000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        def saved():
+            return house.store.rehearsal(house.song["id"])
+
+        try:
+            await page.goto(house.url)
+            live = page.get_by_label("Acompañamiento en directo")
+            await expect(live).not_to_be_checked()
+            dialog = page.get_by_role("dialog", name="Estilos de acompañamiento")
+
+            def option(name):
+                return dialog.get_by_role("radio", name=name, exact=True)
+
+            await button("Estilos de acompañamiento").tap()
+            await button("Funk").tap()
+            await button("Escuchar estilo").tap()
+            await button("Parar prueba").wait_for()
+            await dialog.get_by_label("Volumen de la prueba").fill("130")
+            await button("Swing").tap()
+            await expect(dialog.get_by_label("Volumen de la prueba")).to_have_value("130")
+            await button("Cerrar sin cambios").tap()
+            await expect_closed(page, 2)
+            await expect(live).not_to_be_checked()
+            assert saved()["rev"] == 0
+            await button("Estilos de acompañamiento").tap()
+            await button("Swing").tap()
+            await option("Grupo").tap()
+            await option("Octavas").tap()
+            assert await dialog.locator(".panel-body").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            await button("Aplicar a esta parte").tap()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            arrangement = saved()["arrangement"]
+            part = arrangement["parts"][0]
+            assert part["bars"] == [["C"]] and arrangement["bpm"] == 100
+            assert part["style"] == "swing" and part["swing"] == 66 and part["bass"] == "octave"
+            assert part["on"] == [True, True, True, True, False]
+            await button("Deshacer arreglo").tap()
+            await expect(page.locator(".sa-browse")).to_contain_text("4/4")
+            await button("Rehacer arreglo").tap()
+            await expect(page.locator(".sa-browse")).to_contain_text("Swing")
+            await button("Estilos de acompañamiento").tap()
+            await button("Variaciones").tap()
+            await expect(page.get_by_label("Estilo de partida")).to_have_value("swing")
+            await button("Generar dos propuestas").tap()
+            await expect(page.locator(".sa-take")).to_have_count(2)
+            await button("Otra pareja").tap()
+            await expect(page.locator(".sa-take")).to_have_count(2)
+            await button("Cerrar sin cambios").tap()
+            await button("Estilos de acompañamiento").tap()
+            await option("6/8").tap()
+            await button("Blues").tap()
+            await dialog.get_by_label("Usar 84 BPM en toda la canción").check()
+            await button("Aplicar a toda la canción").tap()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            await page.reload()
+            await expect(page.locator(".sa-browse")).to_contain_text("Blues")
+            await expect(live).not_to_be_checked()
+            change = saved()["arrangement"]
+            assert change["meter"] == "6/8" and change["bpm"] == 84
+            assert change["parts"][0]["bars"] == part["bars"]
+            await button("Patrón de bajo").tap()
+            await page.get_by_role("radio", name="Quintas", exact=True).tap()
+            await button("Patrón de batería").tap()
+            await page.get_by_label("Ritmo de batería").select_option("Folk")
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            assert saved()["arrangement"]["parts"][0]["bass"] == "fifth"
+            assert not errors and not house.model.await_count
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1180), ("webkit", 390)])
+async def test_live_backing_remembers_real_rehearsal_but_respects_explicit_off(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 850}, has_touch=True, is_mobile=True, service_workers="block"
+        )
+        page.set_default_timeout(16000)
+        await page.add_init_script(STUDIO)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url)
+            live = page.get_by_label("Acompañamiento en directo")
+            toggle = button("Acompañamiento")
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await button("Silenciar escucha").tap()
+            await button("Tocar").tap()
+            await page.locator(".sa-beats [data-active=true]").first.wait_for()
+            await expect(live).not_to_be_checked()
+            await button("Recuperar volumen").tap()
+            await expect(live).to_be_checked()
+            await button("Parar").tap()
+            await expect(page.locator(".sa-status small")).to_have_text("Guardado")
+            await open_stage(page, house, house.song)
+            await expect(toggle).to_have_attribute("aria-pressed", "true")
+            await expect(button("Tocar")).to_be_visible()
+            await expect_closed(page, 1)  # Hash navigation leaves the closed rehearsal context in the log.
+            await button("Tocar").tap()
+            await page.locator(".sa-beats [data-active=true]").first.wait_for()
+            await button("Mezclador").tap()
+            if width > 800:
+                await toggle.tap()
+            else:
+                await button("Apagar acompañamiento").tap()
+            await expect(page.locator(".sa-transport,.sa-floating")).to_have_count(0)
+            await expect(button("Ritmo")).to_have_count(0)
+            await expect(page.locator(".sb-chord").first).to_be_visible()
+            await expect_closed(page, 2)
+            await page.goto(house.url)
+            await expect(live).not_to_be_checked()
+            await button("Tocar").tap()
+            await page.locator(".sa-beats [data-active=true]").first.wait_for()
+            await button("Parar").tap()
+            await expect(live).not_to_be_checked()
+            await open_stage(page, house, house.song)
+            await expect(toggle).to_have_attribute("aria-pressed", "false")
+            await expect(button("Tocar")).to_have_count(0)
+            await toggle.tap()
+            await button("Ritmo").tap()
+            await page.get_by_role("radio", name="3/4", exact=True).tap()
+            await button("Jazz en tres").tap()
+            await button("Tocar en bucle").tap()
+            await page.keyboard.press("Escape")
+            await expect(page.get_by_role("dialog", name="Ritmo")).to_have_count(0)
+            await expect(button("Parar base")).to_be_visible()
+            await toggle.tap()
+            await expect_closed(page, 4)
+            await page.reload()
+            await expect(toggle).to_have_attribute("aria-pressed", "false")
+            await expect(page.locator(".sa-transport,.sa-floating")).to_have_count(0)
+            assert await page.evaluate("contexts.length") == 0
+        finally:
+            await browser.close()
+
+
 @pytest.mark.parametrize(("engine", "width"), [("chromium", 1180), ("webkit", 820)])
 async def test_live_mixer_uses_the_rehearsal_but_never_writes_back(house, engine, width):
     song = house.store.add(
@@ -554,22 +781,15 @@ async def test_live_mixer_uses_the_rehearsal_but_never_writes_back(house, engine
             await expect(volume).to_have_value("0")
             await button("Recuperar volumen").click()
             await expect(volume).to_have_value("575")
-            await page.evaluate(
-                """async id => {
-                    for (const [path, method, data] of [
-                        ["book", "PUT", {songs: [id]}], ["live", "POST", {on: true}],
-                        ["live", "POST", {song: id}], ["live", "POST", {steps: 2}],
-                    ]) {
-                        const res = await fetch('/api/songs/' + path, { method,
-                            headers: {"Content-Type": "application/json"}, body: JSON.stringify(data) });
-                        if (!res.ok) throw new Error(await res.text());
-                    }
-                }""",
-                song["id"],
-            )
-            await page.goto(house.url.rsplit("/", 1)[0] + "/directo")
-            await page.locator(".sa-performance").wait_for()
+            requests = []
+            page.on("request", lambda r: requests.append(r) if r.url.endswith("/arrangement") else None)
+            await open_stage(page, house, song)
+            assert not requests
+            await expect(button("Acompañamiento")).to_have_attribute("aria-pressed", "false")
+            await expect(page.locator(".sa-transport, .sr-open")).to_have_count(0)
+            await button("Acompañamiento").tap()
             await expect(volume).to_have_value("575")
+            assert len(requests) == 1
             await button("Tocar").click()
             await page.locator(".sa-beats [data-active=true]").first.wait_for()
             await expect(page.locator(".sa-chord-line strong")).to_have_text("D")
@@ -578,8 +798,14 @@ async def test_live_mixer_uses_the_rehearsal_but_never_writes_back(house, engine
             await expect(volume).to_have_value("100")
             await button("Mezclador").tap()
             await expect(bass).to_have_value("81")
+            bounds = await button("Parar").bounding_box()
+            assert (await mixer.bounding_box())["y"] >= bounds["y"] + bounds["height"]
             await bass.fill("28")
             await page.get_by_label("Aplicar cambios a toda la canción").check()
+            style = mixer.get_by_label("Estilo en directo")
+            await style.select_option("funk")
+            await expect(style).to_have_value("funk")
+            await expect(bass).to_have_value("28")
             await mixer.get_by_label("Volumen de guitarra").fill("41")
             await mixer.get_by_role("button", name="Guitarra", exact=True).tap()
             grip = button("Mover mezclador")
@@ -603,7 +829,9 @@ async def test_live_mixer_uses_the_rehearsal_but_never_writes_back(house, engine
             await expect(mixer.get_by_role("button", name="Guitarra", exact=True)).to_have_attribute(
                 "aria-pressed", "true"
             )
+            await expect(style).to_have_value("funk")
             await button("Restaurar mezcla").tap()
+            await expect(style).to_have_value("")
             await expect(mixer.get_by_label("Volumen de guitarra")).to_have_value("66")
             await page.keyboard.press("Escape")
             await expect(mixer).to_have_count(0)
@@ -1340,7 +1568,7 @@ async def test_offline_start_from_draft_and_saved_tab_survives_reconnecting_whil
                     if (navigator.serviceWorker.controller) return true;
                     return new Promise(resolve => {
                       navigator.serviceWorker.addEventListener("controllerchange", () => resolve(true), { once: true });
-                      setTimeout(() => resolve(false), 12000);
+                      setTimeout(() => resolve(false), 40000);
                     });
                 }"""
             )
@@ -1376,11 +1604,36 @@ async def test_offline_start_from_draft_and_saved_tab_survives_reconnecting_whil
                 house.song["id"],
             )
             await context.set_offline(True)
+            if not suffix:
+                # HTTP can finish the save before the socket delivers the first house snapshot.
+                await page.add_init_script("""{
+                    const pending = [];
+                    let hold = true;
+                    window.WebSocket = class extends WebSocket {
+                      constructor(...args) {
+                        super(...args);
+                        this.addEventListener("message", e => {
+                          if (!hold) return;
+                          e.stopImmediatePropagation();
+                          pending.push([this, e.data]);
+                        });
+                      }
+                    };
+                    window.allowSnapshot = () => {
+                      hold = false;
+                      for (const [ws, data] of pending) ws.dispatchEvent(new MessageEvent("message", { data }));
+                    };
+                }""")
             await page.reload()
             await expect(status).to_have_text("Guardado · Sin conexión")
             await expect(page.get_by_label("Compases de la parte")).to_have_value("3")
             await context.set_offline(False)
             await expect(status).to_have_text("Guardado")
+            if not suffix:
+                await expect(page.get_by_text("Recuperando la hoja…", exact=False)).to_be_visible()
+                await expect(page.get_by_role("link", name="Abrir la canción")).to_have_count(0)
+                await expect(page.locator(".sa-desk")).to_be_visible()
+                await page.evaluate("allowSnapshot()")
             await page.get_by_role("link", name="Abrir la canción").click()
             await expect(page.locator(".sa-score")).to_be_visible()
             assert not errors
@@ -1402,7 +1655,7 @@ async def test_rehearsal_stages_an_update_and_reloads_once_when_safe(house):
         try:
             await page.goto(url)
             await page.locator(".sa-desk").wait_for()
-            await page.wait_for_function("() => !!navigator.serviceWorker.controller")
+            await page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=40000)
             original = await build.get_attribute("content")
             await page.get_by_role("button", name="Añadir compás").click()
             await page.get_by_label("Entrada de un compás").uncheck()

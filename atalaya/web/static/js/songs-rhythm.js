@@ -3,17 +3,16 @@
 import { wav } from "./recorder.js";
 import { MAX_BPM, MIN_BPM } from "./songs-pulse.js";
 import { monitor } from "./songs-volume.js";
+import { STYLES } from "./songs-styles.js";
 
-export const PATTERNS = [
-  { name: "Pop", meter: "4/4", rows: ["20000100", "00100010", "21112111"] },
-  { name: "Balada", meter: "4/4", rows: ["20001000", "00002000", "10110101"] },
-  { name: "Vals", meter: "3/4", rows: ["200000", "001010", "201010"] },
-  { name: "Balanceo", meter: "6/8", rows: ["200001", "000200", "211211"] },
-];
+export const PATTERNS = STYLES.map(({ name, meter, rows, swing }) => ({ name, meter, rows, swing }));
 export const DRUMS = ["Bombo", "Caja", "Charles"];
 export const RATE = 24000;
 export const division = (pattern) => pattern.meter === "6/8" ? 3 : 2;
 export const beats = (pattern) => pattern.rows[0].length / division(pattern);
+// The second eighth moves towards the end of the pulse. Beat markers,
+// chord boundaries, count-in and the length of the bar stay on the clock.
+export const swungStep = (step, swing = 50) => step % 2 === 1 ? step + (swing - 50) / 50 : step;
 
 export function editHit(pattern, row, step) {
   const rows = [...pattern.rows];
@@ -51,7 +50,7 @@ export function renderBar(pattern, bpm, countIn = false) {
       const count = drum === 2 && step % division(pattern) === 0 ? (step ? 1 : 2) : 0;
       const hit = countIn ? count : Number(row[step]);
       if (!hit) continue;
-      const start = Math.round(samples.length * step / row.length);
+      const start = Math.round(samples.length * (countIn ? step : swungStep(step, pattern.swing)) / row.length);
       const sound = kit[drum];
       // Carry tails across the seam, even for a short last subdivision.
       for (let i = 0; i < sound.length; i++) samples[(start + i) % samples.length] += sound[i] * (hit === 2 ? 1 : 0.6);

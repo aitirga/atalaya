@@ -215,7 +215,15 @@ export function connect() {
     for (const { reject } of waiting.values()) reject(new Error("disconnected"));
     waiting.clear();
     changed();
-    setTimeout(connect, retry);
+    // The arrangement API may already be back while a cold-start tab still
+    // waits for the house snapshot. Wake the pending retry once on reconnect.
+    const resume = () => {
+      clearTimeout(timer);
+      removeEventListener("online", resume);
+      connect();
+    };
+    const timer = setTimeout(resume, retry);
+    addEventListener("online", resume);
     retry = Math.min(retry * 2, 10000);
   };
 }

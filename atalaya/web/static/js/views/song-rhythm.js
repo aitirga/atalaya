@@ -2,6 +2,7 @@
 // with the audience. The stand's microphone takes precedence over a temporary measurement.
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 import { Portal, Sheet } from "../sheet.js";
 import { MIC_PROBLEMS, useSongMic } from "../songs-listen.js";
 import { MIN_BPM, MAX_BPM, tapTempo } from "../songs-pulse.js";
@@ -114,8 +115,10 @@ function Controls({ ear, config, update, playing, player, toggle, error, output 
       <button type="button" class="btn" disabled=${playing || (shared && !ear.bpm)} onClick=${detect}><${Icon} name="mic" />${shared ? ear.bpm ? `Usar ${ear.bpm} BPM` : "Escuchando…" : measuring ? "Cancelar" : "Detectar"}</button>
     </div>
     <p class="sg-note" role="status">${playing ? "Tempo fijo mientras tocas. Detén la base para cambiarlo." : help}</p>
+    <${Pills} label="Compás del ritmo" disabled=${playing} value=${pattern.meter} options=${["4/4", "3/4", "6/8"]}
+      onChange=${(meter) => update({ pattern: PATTERNS.find((one) => one.meter === meter) })} />
     <div class="sr-styles" role="group" aria-label="Patrón">
-      ${PATTERNS.map((one) => html`<button type="button" disabled=${playing} aria-pressed=${String(pattern.name === one.name)} onClick=${() => update({ pattern: one })}>${one.name}<small>${one.meter}</small></button>`)}
+      ${PATTERNS.filter((one) => one.meter === pattern.meter).map((one) => html`<button type="button" disabled=${playing} aria-pressed=${String(pattern.name === one.name)} onClick=${() => update({ pattern: one })}>${one.name}</button>`)}
     </div>
     <${Grid} pattern=${pattern} playing=${playing} player=${player} update=${update} />
     <p class="sg-note">${pattern.meter === "6/8" ? "Dos pulsos de tres corcheas. " : ""}Toca una casilla para alternar silencio, golpe y acento. Toca el estilo para restaurarlo.</p>

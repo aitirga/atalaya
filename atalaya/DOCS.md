@@ -1484,7 +1484,7 @@ print or to follow on a phone.
   it says that it does not know, touch the line being played or move the song there. The microphone needs HTTPS; the
   sound is looked at on the device (`songs-ear.js`), and neither kept nor sent. A song without chords, or with
   fewer than six or only one that repeats, does not have the button.
-- **Rhythm**. Open «Ritmo» in the chord editor or while leading. Tap the beat, set 45–200 BPM
+- **Rhythm**. Open «Ritmo» in the chord editor or enable «Acompañamiento» while leading. Tap the beat, set 45–200 BPM
   or measure it locally with the microphone. The stand reuses its open input. The tempo stays fixed
   during playback to avoid tracking the drum loop itself. Edit the kick, snare and hi-hat, play
   through the device's audio output and download a loop or a longer WAV. Settings stay on this
@@ -1496,10 +1496,18 @@ print or to follow on a phone.
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
   Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless
   you choose «Usar acordes de la hoja» for that part. Changing the bar count stops playback.
-  The red bar in both views has a local listening level up to 600% with peak limiting, mute,
+  «Estilos» previews 16 backing styles in 4/4, 3/4 and 6/8 using the selected part’s chords.
+  Choose instruments, intensity, bass movement, drum fills and swing. Keep the tempo or opt
+  into the suggested BPM. Apply the result to one part or the whole song in a single undo step.
+  A meter change applies to the whole arrangement. «Variaciones» generates local alternatives.
+  The live stand starts with backing off. Enable it with «Acompañamiento» or set «En directo»
+  during rehearsal. This browser remembers your decision for each song. If you have made
+  no choice, playing an audible rehearsal enables the controls. Previews and count-ins are ignored.
+  Playback always needs a tap. Turning backing off stops both the band and the drum loop.
+  When enabled, the shared red bar has a listening level up to 600% with peak limiting, mute,
   a 100% reset and a floating «Mezcla» panel. Move the panel by its header. In rehearsal the
   instrument controls edit the current part. In live mode the leader plays the saved arrangement
-  in the selected key, with temporary changes for the current part or the whole song.
+  in the selected key. Changes to style, tracks and levels for one part or the whole song are temporary.
   «Restaurar mezcla» resets them. The audience never receives the arrangement or the mix.
   Set bars, chords, instrument levels and patterns
   for each section, duplicate a variation, or split a section as it plays. Loop a section or play

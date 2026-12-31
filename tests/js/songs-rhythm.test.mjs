@@ -53,8 +53,10 @@ test("white noise, silence and percussion alone cannot move the lyrics", () => {
 });
 
 test("each meter exports the same exact, non-clipping PCM bar as the loop, without a count-in", async () => {
-  assert.deepEqual(PATTERNS.map(beats), [4, 4, 3, 2]);
+  assert.deepEqual(PATTERNS.slice(0, 4).map(beats), [4, 4, 3, 2]);
+  assert.equal(new Set(PATTERNS.map((pattern) => pattern.name)).size, PATTERNS.length);
   for (const pattern of PATTERNS) {
+    assert.equal(beats(pattern), { "4/4": 4, "3/4": 3, "6/8": 2 }[pattern.meter]);
     const bar = renderBar(pattern, 117);
     assert.equal(bar.length, Math.round(RATE * beats(pattern) * 60 / 117));
     assert.ok(bar.some((value) => value > 0.2));

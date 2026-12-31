@@ -1,9 +1,10 @@
 // The same five stems are used for Web Audio playback and for the downloaded rehearsal.
 // No external samples or recordings. Harmony comes only from the chord symbols in this edition.
-import { notesOf } from "../songbook/model.js";
+import { notesOf, splitChord } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
 import { barCount, practiceFor, pulses } from "./songs-arrangement.js";
-import { RATE, renderBar, retirePlayback } from "./songs-rhythm.js";
+import { RATE, renderBar, retirePlayback, swungStep } from "./songs-rhythm.js";
+import { drumRows } from "./songs-styles.js";
 import { monitor } from "./songs-volume.js";
 
 const SIZE = 4096;
@@ -48,9 +49,25 @@ function voice(into, note, start, end, track, level) {
   }
 }
 
+// Start every change on the written bass, including inversions. For a moving
+// line choose only tones of that chord, in the register closest to the target.
+export function bassNote(mode, bass, hand, index, count, next, root = bass) {
+  if (!index || !mode || mode === "root") return bass;
+  if (mode === "octave") return bass + (index % 2 ? 12 : 0);
+  const link = mode === "connect" && index === count - 1 && next != null;
+  if (!link && index % 2 === 0) return bass;
+  const target = link ? next : root + 7;
+  const tones = hand.map((note) => note + 12 * Math.round((target - note) / 12))
+    .map((note) => note > 56 ? note - 12 : note < 31 ? note + 12 : note)
+    .filter((note) => (note - bass) % 12 !== 0);
+  if (!link && tones.includes(target)) return target;
+  return tones.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0] ?? bass;
+}
+
 // Divide a bar evenly among its written chords. A held sound follows a chord change even
 // between two grid cells. A rest anywhere before the first attack remains silent.
-function harmonicTrack(track, part, chords, length) {
+function harmonicTrack(track, part, bar, length, following) {
+  const chords = part.bars[bar];
   const stem = new Float32Array(length);
   const row = part.rows[track + 2];
   const attacks = [];
@@ -63,14 +80,18 @@ function harmonicTrack(track, part, chords, length) {
     const to = (index + 1) * row.length / chords.length;
     const starts = attacks.filter((step) => step >= from && step < to);
     if (attacks[0] < from && starts[0] !== from) starts.unshift(from);
-    const frame = (step) => Math.round(step / row.length * length);
+    const frame = (step) => Math.round((step === from || step === to ? step : Math.min(to, swungStep(step, part.swing))) / row.length * length);
     const pick = track === 2 && part.guitar === "pick";
+    const next = chords[index + 1] ?? following;
+    const target = track === 1 && part.bass === "connect" && next ? notesOf(next)[0] : null;
+    const root = track === 1 && name.includes("/") ? notesOf(splitChord(name).root)[0] : bass;
     const notes = track === 1 ? [bass] : track === 2 ? [bass + 12, ...hand.filter((n) => n > bass + 12)] : hand.slice(-4);
     starts.forEach((step, k) => {
       const first = frame(step), until = frame(pick ? to : (starts[k + 1] ?? to));
       const strength = row[step] === "2" ? 1 : 0.7;
       const strum = track === 2 && !pick;
-      const order = pick ? [notes[k % notes.length]] : strum && k % 2 ? [...notes].reverse() : notes;
+      const order = track === 1 ? [bassNote(part.bass, bass, hand, k, starts.length, target, root)] :
+        pick ? [notes[k % notes.length]] : strum && k % 2 ? [...notes].reverse() : notes;
       const peak = [0, 0.32, pick ? 0.26 : 0.21, 0.21, 0.17][track] * strength / Math.sqrt(order.length);
       order.forEach((note, i) => {
         const delay = strum ? Math.min(RATE * 0.013, (until - first) / (order.length * 2)) : 0;
@@ -83,10 +104,21 @@ function harmonicTrack(track, part, chords, length) {
   return stem;
 }
 
-const drums = (meter, part) => ({ meter, rows: part.rows.slice(0, 3) });
-export function renderStems(plan, part, bar) {
-  const kit = renderBar(drums(plan.meter, part), plan.bpm);
-  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, part, part.bars[bar], kit.length))];
+const drums = (meter, part, bar) => ({ meter, rows: drumRows(part, bar, meter), swing: part.swing });
+// Resolve the real next chord, including a partial loop or a section boundary.
+// A bar of silence must break the link, even when the next part has a chord.
+function followingBass(plan, part, bar, span) {
+  if (part.bass !== "connect") return null;
+  if (bar === span?.last) return part.bars[span.first][0] ?? null;
+  if (bar + 1 < part.bars.length) return part.bars[bar + 1][0] ?? null;
+  const section = plan.parts.indexOf(part);
+  return section < 0 ? null : plan.parts[section + 1]?.bars[0][0] ?? null;
+}
+const barKey = (part, bar, meter, following) => [part.bars[bar], following,
+  part.fills && drumRows(part, bar, meter)];
+export function renderStems(plan, part, bar, following = followingBass(plan, part, bar)) {
+  const kit = renderBar(drums(plan.meter, part, bar), plan.bpm);
+  return [kit, ...[1, 2, 3, 4].map((track) => harmonicTrack(track, part, bar, kit.length, following))];
 }
 
 // Leave room for simultaneous accents at full channel levels, in both playback and WAV.
@@ -113,8 +145,9 @@ export async function exportBand(plan, progress = () => {}, signal) {
     const cache = new Map();
     for (let i = 0; i < part.bars.length; i++) {
       signal?.throwIfAborted();
-      const key = part.bars[i].join(" ");
-      if (!cache.has(key)) cache.set(key, pcm16(mixBar(renderStems(plan, part, i), part)));
+      const following = followingBass(plan, part, i);
+      const key = JSON.stringify(barKey(part, i, plan.meter, following));
+      if (!cache.has(key)) cache.set(key, pcm16(mixBar(renderStems(plan, part, i, following), part)));
       chunks.push(cache.get(key));
       if (performance.now() - last > 32) {
         progress(chunks.length, total);
@@ -165,11 +198,12 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
     return audio;
   };
   const sounds = (plan, part, index) => {
-    const key = JSON.stringify([plan.meter, plan.bpm, part.rows, part.guitar, part.bars[index]]);
+    const following = followingBass(plan, part, index, span);
+    const key = JSON.stringify([plan.meter, plan.bpm, part.rows, part.guitar, part.bass, part.swing, barKey(part, index, plan.meter, following)]);
     let entry = cache.get(key);
     if (entry) cache.delete(key);
     else {
-      const stems = renderStems(plan, part, index);
+      const stems = renderStems(plan, part, index, following);
       const size = stems.reduce((sum, stem) => sum + stem.byteLength, 0);
       while (cache.size && bytes + size > BUFFER_BYTES) {
         const oldest = cache.keys().next().value;
@@ -255,7 +289,7 @@ export function playBand({ read, startId, startBar = 0, loop, practice, countIn,
       } else await awake;
       if (closed) return;
       const plan = read();
-      const count = countIn && renderBar(drums(plan.meter, plan.parts[section]), span?.initial ?? plan.bpm, true);
+      const count = countIn && renderBar(drums(plan.meter, plan.parts[section], bar), span?.initial ?? plan.bpm, true);
       start = context.currentTime + 0.06;
       nextAt = start;
       if (count) {

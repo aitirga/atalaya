@@ -13,13 +13,19 @@ KINDS = ("intro", "verse", "chorus", "bridge", "end")
 TRACKS = ("drums", "bass", "guitar", "strings", "pad")
 ROWS = ("kick", "snare", "hat", *TRACKS[1:])
 GUITAR = ("strum", "pick")
+BASS = ("root", "fifth", "octave", "connect")
 MAX_BARS = 512
 MAX_PARTS = 48
 PART_BARS = 64
 INSTRUCTIONS = """Diseña dos patrones originales de acompañamiento para que alguien toque encima al piano.
 Cada fila es un compás de corcheas. Cada carácter es 0 (descanso), 1 (ataque suave) o 2 (acento).
 En 4/4 son ocho casillas; en 3/4 son seis agrupadas de dos en dos; en 6/8 seis agrupadas de tres en tres.
-Aprovecha el pulso del patrón de entrada. A es una propuesta contenida, B una variación contrastada.
+Aprovecha el pulso del patrón de entrada. A deja espacio y B responde con una síncopa o una anticipación.
+Coordina el bajo con el bombo en los apoyos y deja huecos para que la guitarra conteste.
+Si piden bajo, elige movement entre root (bajo escrito), fifth (quintas), octave (octavas)
+y connect (enlace al siguiente acorde). Para que haya movimiento marca al menos dos ataques.
+Para la batería usa fills para activar o desactivar remates en los finales de frase.
+En intro y puente aligera el patrón. En estribillo apoya los pulsos fuertes y abre el charles.
 Respeta el carácter y las pistas solicitadas. Mantén el primer pulso claro y deja huecos al pianista.
 kick, snare y hat son bombo, caja y charles. La guitarra se rasguea (strum) o arpegia (pick).
 En strings y pad se sostiene cada ataque hasta el siguiente o el final. Evita reatacar en cada casilla.
@@ -93,8 +99,19 @@ def clean(raw: Any) -> dict[str, Any]:
             or not all(isinstance(enabled, bool) for enabled in on)
         ):
             raise ValueError("Revisa los volúmenes del arreglo.")
+        if (
+            ("bass" in part and part["bass"] not in BASS)
+            or ("fills" in part and type(part["fills"]) is not bool)
+            or ("swing" in part and not _integer(part["swing"], 50, 50 if raw["meter"] == "6/8" else 67))
+            or (
+                "style" in part
+                and (not isinstance(part["style"], str) or not re.fullmatch(r"[a-z0-9-]{1,32}", part["style"]))
+            )
+        ):
+            raise ValueError("Revisa el estilo, el bajo y el balanceo del arreglo.")
         parts.append(
             {
+                **{key: part[key] for key in ("style", "bass", "swing", "fills") if key in part},
                 "id": ident,
                 "kind": part["kind"],
                 "name": name,
@@ -145,6 +162,10 @@ async def generate(assistant: Any, data: dict[str, Any]) -> list[dict[str, Any]]
     fields: dict[str, Any] = {key: {"type": "string", "pattern": f"^[012]{{{size}}}$"} for key in keys}
     if "guitar" in tracks:
         fields["stroke"] = {"type": "string", "enum": list(GUITAR)}
+    if "bass" in tracks:
+        fields["movement"] = {"type": "string", "enum": list(BASS)}
+    if "drums" in tracks:
+        fields["fills"] = {"type": "boolean"}
     schema = _object({"a": _object(fields), "b": _object(fields)})
     result = await assistant.structured(INSTRUCTIONS, json.dumps(data, ensure_ascii=False), schema, seconds=45)
     choices: list[dict[str, Any]] = []
@@ -161,6 +182,14 @@ async def generate(assistant: Any, data: dict[str, Any]) -> list[dict[str, Any]]
         choice = {"rows": [take[key] if key in keys else data["pattern"][key] for key in ROWS]}
         if "guitar" in tracks:
             choice["guitar"] = take["stroke"]
+        if "bass" in tracks:
+            if take.get("movement") not in BASS:
+                raise ValueError("Revisa el movimiento del bajo.")
+            choice["bass"] = take["movement"]
+        if "drums" in tracks:
+            if not isinstance(take.get("fills"), bool):
+                raise ValueError("Revisa los remates de batería.")
+            choice["fills"] = take["fills"]
         if choice in choices:
             raise ValueError("Las dos propuestas son iguales.")
         choices.append(choice)

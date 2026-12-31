@@ -42,7 +42,7 @@ export function MutedMonitor({ volume, change }) {
   </div>`;
 }
 
-export function useSongOutput(onLost) {
+export function useSongOutput(onLost, enabled = true) {
   const [sink, setSink] = useState(() => capable && readPref(KEY) || "");
   const [options, setOptions] = useState([]);
   const [problem, setProblem] = useState("");
@@ -62,6 +62,7 @@ export function useSongOutput(onLost) {
     }
   };
   useEffect(() => {
+    if (!enabled) return;
     const play = (event) => { if (event.detail !== lost) lost.current(); };
     const sync = (event) => { if (event.detail !== sink) select(event.detail, false); };
     players.addEventListener("play", play);
@@ -70,7 +71,7 @@ export function useSongOutput(onLost) {
       players.removeEventListener("play", play);
       players.removeEventListener("output", sync);
     };
-  }, [sink]);
+  }, [sink, enabled]);
   const claim = () => players.dispatchEvent(new CustomEvent("play", { detail: lost }));
   const refresh = async (changed = false) => {
     const request = ++scan.current;
@@ -89,7 +90,7 @@ export function useSongOutput(onLost) {
     } catch { if (request === scan.current) setProblem("No se pudieron consultar las salidas de audio."); }
   };
   useEffect(() => {
-    if (!capable) return;
+    if (!enabled || !capable) return;
     const update = () => refresh(true);
     const resume = () => { if (!document.hidden && sink) update(); };
     refresh();
@@ -102,7 +103,7 @@ export function useSongOutput(onLost) {
       document.removeEventListener("visibilitychange", resume);
       removeEventListener("pageshow", resume);
     };
-  }, [sink]);
+  }, [sink, enabled]);
   const pick = async () => {
     try {
       const output = await devices.selectAudioOutput(sink ? { deviceId: sink } : {});
