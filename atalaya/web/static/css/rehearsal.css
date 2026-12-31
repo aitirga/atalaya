@@ -17,17 +17,17 @@
 .sa-title { flex: 1 1 0; min-width: 0; }
 .sa-title small { display: block; overflow: hidden; color: var(--text-2); font-size: 12.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sa-desk .btn.small, .sa-generator .btn.small, .sa-output .btn.small { min-height: 40px; }
-.sa-desk :is(select, input:not([type])), .sa-output select, .sa-generator textarea {
+.sa-desk :is(select, input:not([type])), .sa-output select, .sa-generator textarea, .sa-midi select {
   border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px;
   min-height: 44px; font: 520 16px/1.3 var(--font); padding: 8px 10px; min-width: 0; max-width: 100%;
 }
 /* WebKit ignores the height and the background of its own select. The arrow follows the text colour. */
-.sa-desk select:not([type]) {
+.sa-desk select:not([type]), .sa-midi select {
   -webkit-appearance: none; appearance: none; padding-right: 30px; text-overflow: ellipsis; cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 0), linear-gradient(-45deg, transparent 50%, currentColor 0);
   background-position: right 16px center, right 11px center; background-size: 5px 5px; background-repeat: no-repeat;
 }
-.sa-desk option { background: var(--surface-solid); color: var(--text); }
+.sa-desk option, .sa-midi option { background: var(--surface-solid); color: var(--text); }
 .sa-desk :is(select, input, button):focus-visible, .sa-generator :is(button, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* What takes the focus comes to rest clear of the fixed transport and of the floating navigation. */
 .sa-desk .card :is(button, input, select, summary) { scroll-margin-block: 200px 96px; }
@@ -91,8 +91,9 @@
 .sa-tempo-actions { gap: 5px; }
 .sa-tempo-actions .btn.small { justify-content: center; min-width: 40px; padding: 0 11px; }
 /* Its height is kept, so the bar being played does not push the page up and down. */
-.sa-live { display: flex; align-items: center; min-height: 40px; }
+.sa-live { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .sa-live > * { flex: 1; min-width: 0; }
+.sa-live .sa-midi-open { flex: none; }
 .sa-mark span { color: var(--text-2); font-size: 13.5px; font-weight: 570; font-variant-numeric: tabular-nums; }
 
 .sa-listen-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 28px; }
@@ -227,6 +228,25 @@
 .sa-take-row i[data-differs="true"] { background: var(--tone); }
 .sa-take-actions { margin-top: 6px; }
 .sa-take-actions .btn { flex: 1 1 auto; justify-content: center; }
+
+.sa-midi .btn { justify-content: center; white-space: normal; }
+.sa-midi [data-listening="true"]::before { content: ""; display: inline-block; vertical-align: 1px; margin-right: 7px; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; }
+.sa-midi-read { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px; background: var(--surface-2); border-radius: 16px; }
+.sa-midi-read > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sa-midi-read strong { display: block; font: 670 clamp(22px, 6vw, 29px)/1.2 var(--display); }
+.sa-midi-read small, .sa-midi-bars small { color: var(--text-2); font: 540 12px/1.35 var(--font); font-variant-numeric: tabular-nums; }
+.sa-midi-read :is(.sa-midi-keys, .sa-take-row) { flex: 0 0 47%; }
+.sa-midi-read .sa-take-row { --tone: var(--accent); }
+.sa-midi-read i[data-hit="2"] { background: var(--accent); height: 36px; }
+.sa-midi-keys { display: flex; position: relative; height: 64px; border-radius: 6px; background: #23252b; padding: 2px; gap: 1px; }
+.sa-midi-keys i { flex: 1; background: #fff; border-radius: 4px; }
+.sa-midi-keys b { position: absolute; left: calc(var(--pos) / 7 * 100%); transform: translateX(-50%); top: 0; height: 62%; width: 8%; border-radius: 0 0 3px 3px; background: #23252b; }
+.sa-midi-keys [data-on="true"] { background: var(--accent); }
+.sa-midi-bars { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; max-height: 112px; overflow: auto; }
+.sa-midi-bars li { padding: 6px 12px; min-width: 58px; background: var(--surface-2); border-radius: 10px; font-weight: 650; list-style: none; }
+.sa-midi-bars small { display: block; }
+.sa-midi label.sr-check { flex-direction: row; align-items: center; min-height: 40px; gap: 9px; cursor: pointer; }
+.sa-midi .sr-check input { flex: none; accent-color: var(--accent); }
 
 @media (max-width: 900px) {
   .sa-editors { flex-direction: column; align-items: stretch; }

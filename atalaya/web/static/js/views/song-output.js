@@ -2,6 +2,7 @@
 // permission or silently play through another speaker just to discover possible outputs.
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
+import { supportsMidi } from "../songs-midi.js";
 import { readPref, writePref } from "../store.js";
 
 const KEY = "songs.output";
@@ -61,6 +62,7 @@ export function Output({ output, disabled }) {
       <button type="button" class="btn small" disabled=${disabled} onClick=${devices.selectAudioOutput ? pick : () => refresh()}>${devices.selectAudioOutput ? "Elegir salida" : "Actualizar"}</button>
     </div>`}
     <p class="sg-note">Empareja el piano por Bluetooth de audio y elige GO:PIANO Audio en el dispositivo${capable ? " o aquí si aparece. Recordaremos la salida que elijas aquí" : ""}. MIDI solo lleva los datos de las teclas.</p>
+    ${!supportsMidi() && html`<p class="sg-note">Para leer las teclas en Ensayo, abre Atalaya en una conexión segura con un navegador compatible con Web MIDI. También puedes marcar el pulso o usar el micrófono.</p>`}
     ${problem && html`<p role="alert" class="sg-warn">${problem}</p>`}
   </details>`;
 }

@@ -1,4 +1,4 @@
-"""Opt-in browser checks for Ensayo (just probar-ensayo). Never open a real mic or play through a speaker."""
+"""Opt-in browser checks for Ensayo (just probar-ensayo). Use simulated inputs and silent output."""
 
 import json
 import wave
@@ -48,6 +48,57 @@ Object.defineProperty(MediaDevices.prototype, "getUserMedia", {value: async () =
   gain.connect(out);
   window.streams.push(out.stream);
   return out.stream;
+}});
+"""
+
+
+KEYBOARD = """
+window.midi = new EventTarget();
+midi.inputs = new Map();
+midi.requests = [];
+class Keyboard extends EventTarget {
+  constructor(id, name) {
+    super();
+    this.id = id;
+    this.name = name;
+    this.opens = this.closes = 0;
+    this.plug(true);
+  }
+  plug(connected) {
+    this.state = connected ? "connected" : "disconnected";
+    if (connected) midi.inputs.set(this.id, this);
+    else midi.inputs.delete(this.id);
+    midi.dispatchEvent(new Event("statechange"));
+  }
+  async open() {
+    this.opens++;
+    if (this.busy) throw new Error("busy");
+    midi.dispatchEvent(new Event("statechange"));
+    return this;
+  }
+  async close() {
+    this.closes++;
+    midi.dispatchEvent(new Event("statechange"));
+    return this;
+  }
+  key(note, velocity, ms=0) {
+    const event = new Event("midimessage");
+    Object.defineProperty(event, "data", {value: new Uint8Array([0x90, note, velocity])});
+    Object.defineProperty(event, "timeStamp", {value: ms});
+    this.dispatchEvent(event);
+  }
+  chord(...notes) {
+    for (const n of notes) this.key(n, 90);
+    for (const n of notes) this.key(n, 0);
+  }
+}
+window.other = new Keyboard("other", "Otro controlador");
+window.roland = new Keyboard("go", "GO:PIANO MIDI");
+Object.defineProperty(navigator, "requestMIDIAccess", {configurable: true, value: async options => {
+  midi.requests.push(options);
+  if (midi.blocked) throw new DOMException("Permission denied", "NotAllowedError");
+  if (midi.slow) await new Promise(resolve => midi.grant = resolve);
+  return midi;
 }});
 """
 
@@ -253,6 +304,174 @@ async def test_mobile_chord_display_and_comparison(house, engine, width):
             await expect(dialog).to_have_count(0)
             assert house.store.rehearsal(house.song["id"])["rev"] == 0
             assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 1140), ("webkit", 320)])
+async def test_midi_chords_pulse_and_disconnect_are_local_until_accepted(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(viewport={"width": width, "height": 800}, service_workers="block")
+        page.set_default_timeout(7000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.add_init_script(STUDIO)
+        await page.add_init_script(KEYBOARD)
+        dialog = page.get_by_role("dialog", name="Piano MIDI")
+        status = dialog.locator("[data-listening]")
+        bars = dialog.get_by_role("listitem")
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        async def open_piano():
+            await button("Piano MIDI").click()
+            await expect(status).to_have_text("Escuchando las teclas")
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            await button("Guitarra").click()
+            assert await page.evaluate("midi.requests") == []
+            await open_piano()
+            assert await page.evaluate("midi.requests") == [{"sysex": False}]
+            await expect(dialog.get_by_label("Entrada MIDI")).to_have_value("go")
+            await page.evaluate("other.chord(60,64,67); roland.key(60,95); roland.key(64,95); roland.key(67,95)")
+            await expect(dialog.locator(".sa-midi-keys [data-on=true]")).to_have_count(3)
+            await expect(bars).to_have_count(0)
+            await page.evaluate("roland.plug(false); other.chord(60,64,67)")
+            await expect(status).to_contain_text("desconectado")
+            assert await page.evaluate("[roland.closes,other.opens]") == [1, 0]
+            await page.evaluate("roland.plug(true)")
+            await expect(status).to_have_text("Escuchando las teclas")
+            await page.evaluate("roland.key(60,0); roland.key(64,0); roland.key(67,0); roland.chord(60,64)")
+            await expect(dialog.locator(".sg-warn")).to_contain_text("No se ha añadido")
+            await expect(bars).to_have_count(0)
+            await page.evaluate("roland.chord(52,60,67); roland.chord(60,64,67,71); roland.chord(60,64,67)")
+            await expect(bars).to_have_count(3)
+            await button("Quitar último").click()
+            await expect(bars).to_have_count(2)
+            await page.keyboard.press("Control+z")
+            await expect(dialog).to_be_visible()
+            assert await page.evaluate(
+                """() => document.documentElement.scrollWidth <= innerWidth &&
+                    [...document.querySelectorAll('.sa-midi, .sa-midi-read, .sa-midi-bars, .sa-midi button')]
+                    .every(el => el.scrollWidth <= el.clientWidth + 2)"""
+            )
+            await button("Añadir variación").click()
+            await expect(dialog).to_have_count(0)
+            await expect(page.locator(".sa-sequence button")).to_have_count(2)
+            await expect(page.get_by_label("Acordes del compás 1", exact=True)).to_have_value("C/E")
+            await expect(page.get_by_label("Acordes del compás 2", exact=True)).to_have_value("CΔ")
+            await expect(button("Guitarra")).to_have_attribute("aria-pressed", "true")
+            await expect(page.get_by_label("Nombre de la parte")).to_have_value("Estrofa 1 · MIDI")
+            assert await page.evaluate("[roland.opens,roland.closes,other.opens]") == [2, 2, 0]
+            await button("Deshacer arreglo").click()
+            await expect(page.locator(".sa-sequence button")).to_have_count(1)
+            await button("Rehacer arreglo").click()
+            await open_piano()
+            await dialog.get_by_role("radio", name="Pulso").click()
+            await page.evaluate("""() => {
+              for (let i=0; i<10; i++) {
+                roland.key(60, i%4 ? 61 : 118, i*500);
+                roland.key(64, 46, i*500+15);
+                roland.key(60, 0, i*500+210);
+                roland.key(64, 0, i*500+212);
+              }
+            }""")
+            await expect(dialog.locator(".sa-midi-read")).to_contain_text("10 pulsos")
+            await dialog.get_by_role("checkbox").check()
+            await button("Usar 120 BPM").click()
+            await expect(page.get_by_label("Tempo en BPM")).to_have_value("120")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            await button("Guardar").click()
+            await expect(page.locator(".sa-rehearsal .se-head small")).to_have_text("Guardado")
+            saved = house.store.rehearsal(house.song["id"])["arrangement"]
+            original, variation = saved["parts"]
+            assert saved["bpm"] == 120
+            assert original["bars"] == [["C"]]
+            assert variation["bars"] == [["C/E"], ["Cmaj7"]]
+            assert variation["rows"][2] == "20101010"
+            assert variation["on"] == original["on"] and original["on"][2]
+            assert await page.evaluate("[roland.opens,roland.closes,streams.length,contexts.length]") == [3, 3, 0, 0]
+            house.model.assert_not_awaited()
+            assert not errors
+        finally:
+            await browser.close()
+
+
+async def test_midi_denied_late_permission_hidden_tab_and_cancel(house):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(service_workers="block")
+        page.set_default_timeout(7000)
+        await page.add_init_script(KEYBOARD)
+        dialog = page.get_by_role("dialog", name="Piano MIDI")
+        status = dialog.locator("[data-listening]")
+        piano = page.get_by_role("button", name="Piano MIDI")
+        try:
+            await page.goto(house.url + "/ensayo")
+            await page.evaluate("midi.blocked = true")
+            await piano.click()
+            await expect(dialog.get_by_role("alert")).to_contain_text("permiso MIDI")
+            await page.keyboard.press("Escape")
+            await page.evaluate("midi.blocked = false; midi.slow = true")
+            await piano.click()
+            await expect(status).to_contain_text("Esperando permiso")
+            await dialog.get_by_text("Cerrar sin cambios").click()
+            await page.evaluate("midi.grant(); midi.slow = false")
+            await page.evaluate("roland.plug(false); other.plug(false)")
+            await piano.click()
+            await expect(status).to_contain_text("Conecta el piano")
+            await page.evaluate("roland.plug(true)")
+            await expect(status).to_contain_text("Escuchando")
+            await page.evaluate("roland.chord(60,64,67); window.dispatchEvent(new Event('pagehide'))")
+            assert await page.evaluate("[roland.opens,roland.closes]") == [1, 1]
+            await page.evaluate("roland.chord(60,64,67); window.dispatchEvent(new Event('pageshow'))")
+            await expect(status).to_contain_text("Escuchando")
+            await page.evaluate(
+                """Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+                document.dispatchEvent(new Event('visibilitychange')); roland.chord(60,64,67)"""
+            )
+            assert await page.evaluate("[roland.opens,roland.closes]") == [2, 2]
+            await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+            await expect(status).to_contain_text("Escuchando")
+            await page.evaluate("other.plug(true)")
+            await dialog.get_by_label("Entrada MIDI").select_option("other")
+            await expect(status).to_contain_text("Escuchando")
+            await page.evaluate("roland.chord(60,64,67); other.chord(60,64,67)")
+            await expect(dialog.get_by_role("listitem")).to_have_count(2)
+            await dialog.get_by_text("Cerrar sin cambios").click()
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("1")
+            await expect(page.get_by_role("button", name="Deshacer arreglo")).to_be_disabled()
+            assert await page.evaluate("[roland.opens,roland.closes,other.opens,other.closes]") == [3, 3, 1, 1]
+            await piano.click()
+            await expect(status).to_contain_text("Escuchando")
+            await page.evaluate("roland.chord(60,63,67)")
+            await dialog.get_by_text("Sustituir los compases de la parte").click()
+            await expect(page.get_by_label("Acordes del compás 1", exact=True)).to_have_value("Cm")
+            await page.get_by_role("button", name="Deshacer arreglo").click()
+            await expect(page.get_by_label("Acordes del compás 1", exact=True)).to_have_value("C")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+        finally:
+            await browser.close()
+
+
+async def test_midi_unsupported_keeps_manual_tempo_and_microphone(house):
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(service_workers="block")
+        await page.add_init_script('Object.defineProperty(navigator, "requestMIDIAccess", {value: undefined})')
+        await page.add_init_script(STUDIO)
+        try:
+            await page.goto(house.url + "/ensayo")
+            await page.locator(".sa-output summary").click()
+            await expect(page.locator(".sa-output")).to_contain_text("compatible con Web MIDI")
+            await expect(page.get_by_role("button", name="Piano MIDI")).to_have_count(0)
+            await expect(page.get_by_role("button", name="Detectar", exact=True)).to_be_enabled()
+            await page.get_by_role("button", name="Marcar", exact=True).click()
+            await expect(page.locator(".sa-live")).to_contain_text("Sigue marcando")
+            assert await page.evaluate("streams.length") == 0
         finally:
             await browser.close()
 

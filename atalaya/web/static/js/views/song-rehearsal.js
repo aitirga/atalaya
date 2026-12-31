@@ -11,6 +11,7 @@ import { MIN_BPM, MAX_BPM } from "../songs-pulse.js";
 import { readPref, toast, writePref } from "../store.js";
 import { BarEditor, Generator, Mixer, Parts, countOf } from "./song-arranger.js";
 import { useEdition } from "./song-edition.js";
+import { MidiButton } from "./song-midi.js";
 import { Output, useSongOutput } from "./song-output.js";
 import { rhythmSettings, useTempoInput } from "./song-rhythm.js";
 
@@ -86,7 +87,7 @@ function Download({ plan, disabled }) {
 }
 
 /** The bar that stays in view, and under it only what changes how the next take sounds. */
-function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars }) {
+function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, extra, acceptMidi }) {
   const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
   const available = scope === "song" ? plan.parts.some(audible) : scope === "part" ? audible(part) : plan.parts.slice(index).some(audible);
@@ -147,6 +148,7 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
     </div>
     <div class="sa-live" data-playing=${String(playing)}>
       ${!playing && html`<p class="sg-note" role="status">${help} ${plan.meter === "6/8" ? "En 6/8 marca dos pulsos grandes." : ""}</p>`}
+      ${!playing && html`<${MidiButton} disabled=${measuring} part=${part} meter=${plan.meter} notation=${notation} limit=${maxBars} extra=${extra} accept=${acceptMidi} />`}
       ${cursor && !first && html`<div class="sa-mark sg-row">
         <span>${`Compás ${number} de ensayo`}</span>
         ${scope === "part" && number <= maxBars && number !== part.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(false)}>Fijar ${number} ${number === 1 ? "compás" : "compases"}</button>`}
@@ -230,14 +232,29 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
     if (initial.overflow || initial.unread) toast("Comprueba los acordes y el número de partes importadas.");
   };
   const groove = capture?.id === selected && capture.meter === plan.meter && capture.row;
-  const applyGroove = () => {
+  const withAccents = (row) => {
     const rows = [...part.rows];
-    rows[2] = groove;
-    patch({ rows, on: [true, ...part.on.slice(1)] });
+    rows[2] = row;
+    return { rows, on: [true, ...part.on.slice(1)] };
+  };
+  const applyGroove = () => {
+    patch(withAccents(groove));
     setCapture(null);
+  };
+  const acceptMidi = ({ chords, variation, bpm, groove }) => {
+    if (chords) {
+      const bars = chords.map((name) => [name]);
+      if (variation) insert({ ...copyPart(part, "MIDI"), bars });
+      else patch({ bars }, null, true);
+    } else if (groove) {
+      const parts = plan.parts.map((one) => one === part ? { ...part, ...withAccents(groove) } : one);
+      change({ ...plan, bpm, parts });
+      setCapture(null);
+    } else if (plan.bpm !== bpm) change({ ...plan, bpm });
   };
   return html`<div class="sa-desk">
     <${Transport} plan=${plan} part=${part} index=${index} band=${band} tempo=${tempo} notation=${notation}
+      extra=${canSplit ? room : 0} acceptMidi=${acceptMidi}
       changeMeterTo=${(meter) => change(changeMeter(plan, meter))} mark=${mark} canSplit=${canSplit} maxBars=${maxBars} />
     ${editor.info?.unread > 0 && html`<p class="sg-warn">${editor.info.unread} acordes sin reconocer. Revisa los compases vacíos.</p>`}
     ${editor.info?.overflow && html`<p class="sg-warn">La hoja supera la capacidad del arreglo. Se han importado solo las primeras partes.</p>`}
@@ -270,7 +287,7 @@ export function Rehearsal({ id, song, notation, home, modes }) {
   const step = (action) => { band.stop(); action(); };
   useEffect(() => {
     const key = (event) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, textarea, [role=dialog]")) return;
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, textarea") || document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       step(event.shiftKey ? editor.redo : editor.undo);
     };

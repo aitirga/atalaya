@@ -54,7 +54,7 @@ check-cancionero:
     uv run pytest -q tests/test_songs*.py
     node --test tests/js/songs*.test.mjs tests/js/updates.test.mjs
 
-# Test rehearsal in Chromium and WebKit with a silent, synthetic mic and a stubbed model
+# Test rehearsal, offline drafts and updates to audio and MIDI devices with simulated inputs
 [group('Checks')]
 probar-ensayo:
     uv run --with playwright pytest -q tests/browser_songs.py
