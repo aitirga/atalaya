@@ -42,6 +42,16 @@ Conecta el piano al sistema por USB o Bluetooth MIDI. Si el navegador admite [We
 
 La lectura se detiene al cerrar el panel o cambiar de aplicación. Si pierdes la conexión, conserva los acordes completos y descarta las teclas que quedaban pulsadas. Al volver, comprueba el nombre de la entrada. **Cerrar sin cambios** descarta la toma. El navegador trabaja con los eventos de las teclas sin abrir el micrófono ni guardar una grabación. La salida de sonido se elige por separado.
 
+### Tocar con el iPad y el Roland
+
+En el iPad, [Safari](https://caniuse.com/midi) y [Chrome](https://chromium.googlesource.com/chromium/src/+/HEAD/ios/web/) permiten oír el acompañamiento y medir el pulso con el micrófono. Para que la página reciba las teclas por Bluetooth o USB, instala [MIDIWeb Browser](https://apps.apple.com/es/app/midiweb-browser/id6757226617) en el iPad. La ficha de la app indica iPadOS 17.6 o posterior.
+
+1. Enciende el Roland y activa el Bluetooth del iPad. Si otro equipo tiene conectado **GO:PIANO MIDI**, desconecta allí esa entrada. Para leer las teclas, elige el piano dentro de MIDIWeb. Reserva **Ajustes → Bluetooth → GO:PIANO Audio** para escuchar el acompañamiento en los altavoces del piano. [Manual del GO:PIANO, páginas 8 y 9](https://static.roland.com/assets/media/pdf/GO_PIANO_esp02_W.pdf#page=8).
+2. Abre la canción en **Ensayo → Piano MIDI**. Si has editado el arreglo, espera a que se guarde o pulsa **Guardar en Atalaya**. Elige **Abrir ensayo en MIDIWeb**. Si el enlace no se abre, pulsa **Copiar enlace** y pégalo en MIDIWeb.
+3. La primera vez, Atalaya puede pedirte que autorices el nuevo navegador. Si después ves la portada, vuelve a abrir el enlace. El arreglo guardado se recupera al abrir la canción. El bucle y el volumen de escucha se ajustan en cada navegador.
+4. En MIDIWeb pulsa **Piano MIDI** y acepta el permiso MIDI. Pulsa **Conectar por Bluetooth** y elige **GO:PIANO MIDI**. Si no ves ese botón, usa el control Bluetooth de MIDIWeb. El [selector integrado](https://midiweb.app/developers/) requiere MIDIWeb 2.0.7 o posterior.
+5. Espera a ver **Escuchando las teclas**. Pulsa do, mi y sol a la vez. Deberías ver tres teclas iluminadas y, al soltarlas, un compás. **Cerrar sin cambios** descarta la prueba. **Añadir variación** conserva la parte anterior.
+
 ## Ensayar sin red
 
 Abre el ensayo con conexión una vez para que el navegador pueda guardar la aplicación y conserva el enlace que acaba en `/ensayo`. Si el almacenamiento está disponible, los borradores locales se pueden reabrir desde ese enlace incluso después de cerrar la pestaña. También se puede recargar el último arreglo guardado en esa misma pestaña. Esta copia contiene el arreglo y los datos mínimos para identificarlo, sin la letra ni las fotos.

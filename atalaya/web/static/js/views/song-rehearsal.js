@@ -122,7 +122,7 @@ function LoopControls({ part, notation, loop, update, bpm, disabled }) {
 }
 
 /** The bar that stays in view, and under it only what changes how the next take sounds. */
-function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, extra, acceptMidi, loop, updateLoop }) {
+function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, piano, loop, updateLoop }) {
   const [expanded, expand] = useState(false);
   const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
@@ -194,7 +194,7 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
       ${!playing && html`<p class="sg-note" role="status">${help} ${plan.meter === "6/8" ? "En 6/8 marca dos pulsos grandes." : ""}</p>`}
       ${!playing && loop && html`<button type="button" class="btn small sa-loop-open" aria-expanded=${String(expanded)}
         onClick=${() => expand(!expanded)}><${Icon} name="repeat" />Ajustar bucle</button>`}
-      ${!playing && html`<${MidiButton} disabled=${measuring} part=${part} meter=${plan.meter} notation=${notation} limit=${maxBars} extra=${extra} accept=${acceptMidi} />`}
+      ${!playing && piano}
       ${playing && loop?.partial && html`<p class="sg-note">Para cambiar los compases del bucle, pulsa Parar.</p>`}
       ${cursor && !first && !loop?.partial && html`<div class="sa-mark sg-row">
         <span>${`Compás ${number} de ensayo`}</span>
@@ -313,7 +313,8 @@ function Desk({ id, song, notation, editor, rhythm, band, practice }) {
   };
   return html`<div class="sa-desk">
     <${Transport} plan=${plan} part=${part} index=${index} band=${band} tempo=${tempo} notation=${notation}
-      extra=${canSplit ? room : 0} acceptMidi=${acceptMidi} loop=${loop} updateLoop=${updateLoop}
+      piano=${html`<${MidiButton} songId=${id} editor=${editor} disabled=${tempo.measuring} part=${part} meter=${plan.meter}
+        notation=${notation} limit=${maxBars} extra=${canSplit ? room : 0} accept=${acceptMidi} />`} loop=${loop} updateLoop=${updateLoop}
       changeMeterTo=${(meter) => change(changeMeter(plan, meter))} mark=${mark} canSplit=${canSplit} maxBars=${maxBars} />
     ${editor.info?.unread > 0 && html`<p class="sg-warn">${editor.info.unread} acordes sin reconocer. Revisa los compases vacíos.</p>`}
     ${editor.info?.overflow && html`<p class="sg-warn">La hoja supera la capacidad del arreglo. Se han importado solo las primeras partes.</p>`}

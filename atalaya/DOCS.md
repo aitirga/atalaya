@@ -1508,6 +1508,9 @@ print or to follow on a phone.
   open this panel in «Ensayo» to choose an input. Release each chord to add a bar to a draft
   variation, or mark the beat to set the tempo and optionally copy your accents to the hi-hat.
   The input is local, independent of the selected speaker and active only while the panel is visible.
+  On iPad, «Piano MIDI» can open the same rehearsal in [MIDIWeb Browser](https://apps.apple.com/app/id6757226617).
+  Save edits before switching browsers. In MIDIWeb, allow MIDI access, tap «Conectar por Bluetooth»
+  and choose the piano. Wait for «Escuchando las teclas» before playing.
   Run `just ensayo-preview` to resume the local exercise. Only its arrangement survives a server
   restart. Use `just ensayo-temporal` to try a fresh copy. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large

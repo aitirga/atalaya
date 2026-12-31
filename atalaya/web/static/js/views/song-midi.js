@@ -4,10 +4,64 @@ import { html, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm
 import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
+import { copyText } from "../share.js";
 import { Portal, Sheet } from "../sheet.js";
 import { MidiTake, supportsMidi } from "../songs-midi.js";
 import { division } from "../songs-rhythm.js";
 import { countOf } from "./song-arranger.js";
+
+// iPadOS often reports a desktop Mac. This hint only chooses the help screen.
+// Always use the actual Web MIDI implementation when one is present.
+const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isRoland = (device) => /go[: ]?piano/i.test(device?.name);
+
+function MidiWebGuide({ songId, editor, close }) {
+  const body = useRef(null);
+  useLayoutEffect(() => { body.current.focus({ preventScroll: true }); }, []);
+  // Build just this route. Never pass along a sign-in URL, query, credentials or draft.
+  const url = `${location.origin}/#/casa/tools/canciones/${encodeURIComponent(songId)}/ensayo`;
+  const canSave = editor.unsaved && !editor.info && !editor.saving && !editor.offline && !editor.conflict && !editor.hold;
+  const blocked = !globalThis.isSecureContext ? "Abre Atalaya por HTTPS para usar el piano."
+    : window.midiweb ? "Activa el acceso MIDI en MIDIWeb y vuelve a abrir el ensayo."
+    : editor.offline ? "Vuelve a conectarte para abrir esta canción en otra aplicación."
+    : editor.conflict || editor.hold ? "Vuelve al ensayo y revisa el conflicto antes de abrirlo en otra aplicación."
+    : editor.saving ? "Guardando el arreglo en Atalaya…"
+    : canSave ? "Guarda primero los cambios de este navegador para recuperarlos en MIDIWeb." : "";
+  return html`<${Portal}><${Sheet} label="Piano MIDI" title="Piano MIDI" expanded onClose=${close}>
+    <div class="sa-generator sa-midi" ref=${body} tabindex="-1">
+      <p>Para leer las teclas por Bluetooth o USB, abre el ensayo en <b>MIDIWeb Browser</b>. Safari y Chrome en este dispositivo permiten usar el micrófono para medir el pulso.</p>
+      ${blocked ? html`
+        <p class="sg-warn" role="status">${blocked}</p>
+        ${canSave && html`<button type="button" class="btn primary" onClick=${() => editor.save()}>Guardar en Atalaya</button>`}
+        ${canSave && editor.error && html`<p class="sg-warn" role="alert">${editor.error}</p>`}`
+        : html`
+        <a class="btn primary" rel="noreferrer" href=${`midiweb://open-url?url=${encodeURIComponent(url)}&fullscreen=1`}><${Icon} name="external" />Abrir ensayo en MIDIWeb</a>
+        <div class="sg-row">
+          <a class="btn small" href="https://apps.apple.com/app/id6757226617" target="_blank" rel="noopener noreferrer">Ver en App Store</a>
+          <button type="button" class="btn small" onClick=${() => copyText(url)}><${Icon} name="copy" />Copiar enlace</button>
+        </div>
+        <p class="sg-note">MIDIWeb es una app independiente. Si Atalaya te pide acceso, autoriza ese navegador y vuelve a abrir el enlace. El bucle de práctica se queda aquí.</p>`}
+      <p class="sg-note">En MIDIWeb, pulsa <b>Piano MIDI</b>, permite el acceso y pulsa <b>Conectar por Bluetooth</b>. Elige <b>GO:PIANO MIDI</b>.</p>
+      <button type="button" class="btn quiet" onClick=${close}>Volver al ensayo</button>
+    </div>
+  <//><//>`;
+}
+
+// https://midiweb.app/developers/ — opening setup is a separate user gesture.
+// Only the MIDI input list can tell us whether pairing actually succeeded.
+function BluetoothSetup() {
+  const [unavailable, warn] = useState(false);
+  const api = window.midiweb;
+  if (!api?.bluetoothMIDIAvailable || typeof api.openBluetoothMIDI !== "function") return null;
+  const setup = () => {
+    try { warn(!api.openBluetoothMIDI()); }
+    catch { warn(true); }
+  };
+  return html`<button class="btn primary" type="button" onClick=${setup}>Conectar por Bluetooth</button>
+    ${unavailable ? html`<p role="alert" class="sg-warn">Abre Bluetooth en la barra de MIDIWeb y elige GO:PIANO MIDI.</p>`
+      : html`<p class="sg-note">Elige GO:PIANO MIDI. Si no aparece, desconéctalo de otros equipos y comprueba el Bluetooth del piano.</p>`}`;
+}
 
 function useKeyboard(request, receive, pause) {
   const [inputs, setInputs] = useState(null);
@@ -20,8 +74,10 @@ function useKeyboard(request, receive, pause) {
     let active = true, access;
     const scan = () => {
       const devices = [...access.inputs.values()].filter((item) => item.state === "connected");
-      const roland = devices.filter((item) => /go[: ]?piano/i.test(item.name));
-      const first = roland.length === 1 ? roland[0] : devices.length === 1 && devices[0];
+      const roland = devices.filter(isRoland);
+      // A virtual input may be present before the player pairs the physical keyboard.
+      const only = devices.length === 1 && !/^MIDIWeb\b/i.test(devices[0].name) && devices[0];
+      const first = roland.length === 1 ? roland[0] : only;
       setInputs(devices);
       if (first) choose((previous) => previous || first.id);
     };
@@ -30,9 +86,14 @@ function useKeyboard(request, receive, pause) {
       if (!result) return fail("No se pudo acceder al piano. Revisa el permiso MIDI del navegador o usa Detectar con el micrófono.");
       access = result;
       access.addEventListener("statechange", scan);
+      window.addEventListener("focus", scan);
       scan();
     });
-    return () => { active = false; access?.removeEventListener("statechange", scan); };
+    return () => {
+      active = false;
+      window.removeEventListener("focus", scan);
+      access?.removeEventListener("statechange", scan);
+    };
   }, [request]);
 
   const port = inputs?.find((input) => input.id === id);
@@ -120,6 +181,7 @@ function Capture({ request, close, part, meter, notation, limit, extra, accept }
         ${inputs.map((item, i) => html`<option key=${item.id} value=${item.id}>${item.name || `Piano ${i + 1}`}</option>`)}
       </select>`}
       ${error ? html`<p class="sg-warn" role="alert">${error}</p>` : html`<p class="sg-note" role="status" data-listening=${String(listening)}>${message}</p>`}
+      ${inputs && !(listening && isRoland(port)) && html`<${BluetoothSetup} />`}
       ${(port || chords.length || attacks) ? html`
         <${Pills} label="Captura MIDI" value=${mode} options=${[{ value: "chords", label: "Acordes", icon: "note" }, { value: "pulse", label: "Pulso", icon: "pulse" }]}
           onChange=${(next) => { pause(); setMode(next); }} />
@@ -160,10 +222,11 @@ function Capture({ request, close, part, meter, notation, limit, extra, accept }
   <//><//>`;
 }
 
-export function MidiButton({ disabled, ...props }) {
+export function MidiButton({ disabled, editor, songId, ...props }) {
   const [request, setRequest] = useState(null);
   const trigger = useRef(null);
   const open = () => {
+    if (!supportsMidi()) return setRequest("guide");
     // Keep permission behind this user gesture, including retries.
     const ask = async () => {
       try { return await navigator.requestMIDIAccess({ sysex: false }); }
@@ -180,7 +243,8 @@ export function MidiButton({ disabled, ...props }) {
       trigger.current?.focus({ preventScroll: true });
     };
   }, [request]);
-  if (!supportsMidi()) return null;
+  if (!supportsMidi() && !appleTouch) return null;
   return html`<button type="button" class="btn small sa-midi-open" ref=${trigger} disabled=${disabled} onClick=${open}><${Icon} name="piano" />Piano MIDI</button>
-    ${request && html`<${Capture} ...${props} request=${request} close=${() => setRequest(null)} />`}`;
+    ${request === "guide" ? html`<${MidiWebGuide} editor=${editor} songId=${songId} close=${() => setRequest(null)} />`
+      : request && html`<${Capture} ...${props} request=${request} close=${() => setRequest(null)} />`}`;
 }

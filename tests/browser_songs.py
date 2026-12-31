@@ -6,6 +6,7 @@ import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -632,6 +633,105 @@ async def test_midi_unsupported_keeps_manual_tempo_and_microphone(house):
             await page.get_by_role("button", name="Marcar", exact=True).click()
             await expect(page.locator(".sa-live")).to_contain_text("Sigue marcando")
             assert await page.evaluate("streams.length") == 0
+        finally:
+            await browser.close()
+
+
+IPAD = """
+Object.defineProperties(navigator, {
+  platform: {value: "MacIntel"}, maxTouchPoints: {value: 5},
+  requestMIDIAccess: {value: undefined, configurable: true},
+  clipboard: {value: {writeText: async url => window.copied = url}}
+});
+"""
+
+
+async def test_ipad_opens_only_the_ensayo_url_and_waits_for_the_latest_save(house):
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(viewport={"width": 820, "height": 1180}, has_touch=True, service_workers="block")
+        page.set_default_timeout(8000)
+        await page.add_init_script(IPAD)
+        await page.add_init_script("localStorage.setItem('atalaya.songs.rehearsalAuto','off')")
+        piano = page.get_by_role("button", name="Piano MIDI")
+        dialog = page.get_by_role("dialog", name="Piano MIDI")
+        launch = dialog.get_by_role("link", name="Abrir ensayo en MIDIWeb")
+        try:
+            await page.goto(house.url.replace("#/", "?prueba=descartar#/") + "/ensayo")
+            await piano.click()
+            href = urlsplit(await launch.get_attribute("href"))
+            assert (href.scheme, href.netloc) == ("midiweb", "open-url")
+            assert parse_qs(href.query) == {"url": [house.url + "/ensayo"], "fullscreen": ["1"]}
+            await dialog.get_by_text("Copiar enlace").click()
+            assert await page.evaluate("window.copied") == house.url + "/ensayo"
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            await dialog.get_by_text("Volver al ensayo").click()
+            await page.get_by_role("button", name="Añadir compás", exact=True).click()
+            await piano.click()
+            await expect(launch).to_have_count(0)
+            await dialog.get_by_text("Guardar en Atalaya", exact=True).click()
+            await expect(launch).to_be_visible()
+            assert len(house.store.rehearsal(house.song["id"])["arrangement"]["parts"][0]["bars"]) == 2
+            await page.evaluate("window.dispatchEvent(new Event('offline'))")
+            await expect(launch).to_have_count(0)
+            await expect(dialog).to_contain_text("Vuelve a conectarte")
+            await page.evaluate("window.dispatchEvent(new Event('online'))")
+            await expect(launch).to_be_visible()
+            await page.set_viewport_size({"width": 320, "height": 760})
+            assert await dialog.evaluate("node => node.scrollWidth <= node.clientWidth")
+            await page.keyboard.press("Escape")
+            await expect(piano).to_be_focused()
+        finally:
+            await browser.close()
+
+
+async def test_ipad_bluetooth_setup_requires_a_tap_and_a_real_input_before_listening(house):
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(viewport={"width": 820, "height": 1180}, has_touch=True, service_workers="block")
+        page.set_default_timeout(8000)
+        await page.add_init_script(
+            IPAD
+            + KEYBOARD
+            + """
+            roland.plug(false); other.name = "MIDIWeb In";
+            window.midiweb = {bluetoothMIDIAvailable:true, calls:0, openBluetoothMIDI() {
+                if (!navigator.userActivation.isActive) throw Error("missing user gesture");
+                return ++this.calls > 1;
+            }};
+        """
+        )
+        dialog = page.get_by_role("dialog", name="Piano MIDI")
+        pair = dialog.get_by_role("button", name="Conectar por Bluetooth")
+        status = dialog.locator("[data-listening]")
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            await page.goto(house.url + "/ensayo")
+            await page.evaluate("midi.slow = true")
+            await page.get_by_role("button", name="Piano MIDI").click()
+            await expect(status).to_contain_text("Esperando permiso")
+            await expect(pair).to_have_count(0)
+            await page.evaluate("midi.grant()")
+            await expect(pair).to_be_enabled()
+            assert await page.evaluate("midiweb.calls") == 0
+            await pair.click()
+            await expect(dialog.get_by_role("alert")).to_contain_text("barra de MIDIWeb")
+            await pair.click()
+            await expect(dialog.get_by_role("alert")).to_have_count(0)
+            await expect(status).to_have_attribute("data-listening", "false")
+            assert await page.evaluate("other.opens") == 0
+            await page.evaluate("roland.plug(true)")
+            await expect(status).to_have_text("Escuchando las teclas")
+            await expect(pair).to_have_count(0)
+            await page.evaluate("roland.chord(60,64,67); roland.plug(false)")
+            await expect(dialog.get_by_role("listitem")).to_have_count(1)
+            await expect(status).to_contain_text("desconectado")
+            await expect(pair).to_be_enabled()
+            await dialog.get_by_text("Cerrar sin cambios").click()
+            assert await page.evaluate("[midiweb.calls,roland.closes]") == [2, 1]
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            assert not errors
         finally:
             await browser.close()
 
