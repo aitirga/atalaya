@@ -1,7 +1,7 @@
 // An invented pianist, for measuring how the sheet follows (songbook_follow.mjs). From a song's chords, the keys of a
 // rehearsal or of a party: its own bars, voicings, melody, pedal and mistakes; stops, and parts taken again. The same
 // seed plays the same. What is true at each moment comes with it.
-import { notesOf, opened, syllables, unfolded } from "../atalaya/web/static/songbook/model.js";
+import { notesOf, opened, shiftChord, syllables, unfolded } from "../atalaya/web/static/songbook/model.js";
 
 export const random = (seed) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -83,7 +83,7 @@ function route(parts, how, r) {
 
 export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.03, pedal = null, melody = null, player = null, rich = 0 } = {}) {
   // `rich`: how many of the chords are played with more than is written, as in jazz: sevenths, tensions, altered ones,
-  // without the root in the right hand, and over another bass.
+  // without the root in the right hand, and over another bass; some chords have one of passing before the next.
   // `player`: somebody's own way with the song, the same whatever else changes from one time to another
   const own = player === null ? null : random(player);
   let r = own || random(seed);
@@ -152,6 +152,11 @@ export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.0
       t += long;
     }
   };
+  /** What a pianist puts between two chords: the dominant of the next, its tritone's, a diminished one, or both near ones. */
+  const between = (next) => {
+    const at = notesOf(next)[0] % 12, name = (steps, quality) => shiftChord("C", (at + steps) % 12) + quality;
+    return pick([name(7, "7"), name(1, "7"), name(11, "dim7"), name(2, "m7"), name(5, "maj7")]);
+  };
   for (const { part, from, to, pause } of route(parts, how, r)) {
     const { s, lines } = parts[part];
     if (r() < 0.35) { // an upbeat of single notes before the first chord
@@ -160,7 +165,12 @@ export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.0
     }
     lines.slice(from, to).forEach((line, l) => {
       if (line.hold && last) chord(last, line.hold, { s, l: from + l });
-      for (const one of line.chords) { chord(one.name, one.beats, { s, l: from + l }); last = one.name; }
+      line.chords.forEach((one, i) => {
+        const next = line.chords[i + 1], passing = next && one.beats > 1 && r() < 0.35 * rich;
+        chord(one.name, one.beats - (passing ? 1 : 0), { s, l: from + l });
+        if (passing) chord(between(next.name), 1, { s, l: from + l });
+        last = one.name;
+      });
       if (r() < 0.06) t += 0.5 + r(); // a breath
     });
     if (pause) { if (pedal) keys.push([t, 0xb0, 64, 0]); truth.push({ t, s, l: null, quiet: true }); t += pause; }

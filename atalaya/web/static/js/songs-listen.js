@@ -160,7 +160,7 @@ export function useListening({ song, frame, sheet, inset = [0, 0], say = () => {
       if (!score && mic.state !== "off") mic.stop();
       return undefined;
     }
-    const place = new Place(song, { score, seconds: lasts(song) });
+    const place = new Place(song, { score, seconds: lasts(song), keyed: source === "midi" });
     if (before) place.goOn(before); // the same song, changed while it is played
     now.current.last = { id: song.id, place };
     follower.current = place;

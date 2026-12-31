@@ -30,27 +30,34 @@ export const KNOBS = {
   again: 0.03, // from the end of a part, the same again
   other: 0.01, // or any other
   leap: 0.00003, // from anywhere, to the start of a line
-  rest: 0.01, // from a chord to something that is not written
+  rest: 0.06, // from a chord to something that is not written
   back: 0.12, // and back
   past: 0.5, // of it, having been in place of the next chord: a wrong one
   stale: 100, // looks at the same sound before another says little: a long chord is not many proofs
   fresh: 0.55, // how alike two looks are, to be the same sound
   near: 0.35, // a part that is neither this one nor the next, to be shown: this much less likely
   margin: 1.4, // how much likelier than the part shown another has to be
+  ahead: 1, // the same for the next one, when this one is at its end: better a little soon than late
+  eager: 4, // on the last chord of a part, how much more likely the next one is taken to be
   stay: 0.42, // after stopping: on from there
   start: 0.33, // or from the start of the part
-  settled: 0.3, // seconds, before showing it
+  settled: 0.1, // seconds, before showing it
   early: 0.8, // the same, when the part shown is not at its end: a wrong chord is not another part
   learn: 1, // how much is learnt from what is heard
   prior: 0.4, // how many times heard is worth what the words say of how long a chord lasts
   third: 1, // how much the third of a chord says, over its other notes
-  colour: 0, // and the tensions that may be played on it
-  turned: 0, // how likely another bass of the chord is
-  idle: 1, // with the keys: how likely a chord is to change while nothing is struck
-  hit: 1, // when something is
-  low: 1, // and when the left hand is
-  lost: 0, // how much easier it is to be anywhere, the less what sounds is like the place shown
+  colour: 0, // the tensions that may be played on it
+  turned: 0, // and another bass
   calm: 0.006, // how fast the usual pace changes with the one heard
+};
+
+// With the keys themselves it is known which notes are played, and when. By the microphone the overtones of a chord are
+// already so many tensions, and expecting more of them only confuses it: with the real recording, 46 % instead of 64.
+const KEYED = {
+  third: 1.8, colour: 0.2, turned: 0.3,
+  idle: 0.5, // how likely a chord is to change while nothing is struck
+  hit: 1.5, // when something is
+  low: 3, // and when the left hand is
 };
 
 /** Around zero and of length one, so that the product of two says how alike they are, from -1 to 1. */
@@ -62,7 +69,7 @@ function centred(values) {
 }
 
 /** What a chord sounds like: its notes, its third more than any, since it says if it is major or minor, and a little of
- * those a pianist adds to it; and in the left hand its bass, or else its root, its third or its fifth. */
+ * those a pianist adds to it (songs-chords.js); and in the left hand its bass, or else its root, its third or its fifth. */
 function shapeOf(name, { third, colour, turned }) {
   const heard = notesOf(name), notes = new Float32Array(12), bass = new Float32Array(12);
   const root = mod(notesOf(splitChord(name).root)[0]);
@@ -87,8 +94,9 @@ function pairs(before, now) {
 }
 
 export class Place {
-  constructor(song, { knobs = {}, seconds = null, score = scoreOf(song) } = {}) {
-    this.knobs = { ...KNOBS, ...knobs };
+  constructor(song, { knobs = {}, seconds = null, score = scoreOf(song), keyed = false } = {}) {
+    this.keyed = keyed;
+    this.knobs = { ...KNOBS, ...(keyed && KEYED), ...knobs };
     this.score = score;
     const { chords, lines } = score;
     this.count = chords.length;
@@ -126,7 +134,7 @@ export class Place {
     this.likes = this.names.map(() => new Float32Array(12));
     this.share = this.names.map((_, n) => this.nameAt.reduce((sum, one) => sum + (one === n), 0) / this.count);
     this.sum = new Float32Array(this.count);
-    this.loudest = this.quiet = this.turned = this.odd = 0;
+    this.loudest = this.quiet = this.turned = 0;
     this.pulse = 1;
     this.part = 0;
     this.entered = null;
@@ -161,7 +169,7 @@ export class Place {
     this.tones.set(before.tones);
     this.names.forEach((name, n) => {
       const old = before.shapes[before.names.indexOf(name)];
-      if (old) this.shapes[n] = { ...old, notes: old.notes.slice(), bass: old.bass.slice() };
+      if (old && before.keyed === this.keyed) this.shapes[n] = { ...old, notes: old.notes.slice(), bass: old.bass.slice() };
     });
     same.forEach((was, i) => {
       const last = was < 0 ? null : before.lasts.get(before.twinAt[was]);
@@ -199,7 +207,6 @@ export class Place {
 
   hear(look) {
     const { notes, bass, loud, pitched = true, delay = 0, thin = false, struck = null } = look;
-    this.pulse = struck === null ? 1 : this.knobs[struck];
     this.loudest = Math.max(loud, this.loudest * 0.9985);
     const silent = !pitched || loud < Math.max(0.0004, this.loudest * 0.03);
     this.quiet = silent ? this.quiet + HOP : 0;
@@ -210,8 +217,10 @@ export class Place {
       this.stopped = false;
       this.resume();
     }
+    const news = silent ? 0 : this.news(notes, bass);
+    this.pulse = this.keyed && struck ? this.knobs[struck] : 1;
     this.move();
-    if (!silent) this.weigh(centred(notes), centred(bass), (thin ? 0.25 : 1) * this.news(notes, bass));
+    if (!silent) this.weigh(centred(notes), centred(bass), (thin ? 0.25 : 1) * news);
     this.settle();
     if (!silent && !thin) this.study(notes, bass, delay);
     return this.told;
@@ -306,11 +315,10 @@ export class Place {
         spread(Math.min(count - 1, i + 1), back * (1 - past) * 0.75);
         spread(i, back * (1 - past) * 0.25);
       }
-      const leaps = Math.min(0.05, knobs.leap * Math.exp(knobs.lost * this.odd));
-      const leap = total * leaps;
+      const leap = total * knobs.leap;
       for (let v = 0; v < PACES.length; v++) {
         const held = this.held[t * PACES.length + v];
-        for (let i = 0; i < size; i++) held[i] = spare[v][i] * (1 - leaps);
+        for (let i = 0; i < size; i++) held[i] = spare[v][i] * (1 - knobs.leap);
       }
       for (const i of lineOpens) {
         const mass = leap / lineOpens.length;
@@ -348,12 +356,6 @@ export class Place {
         usual[t] += likes[n][t] * this.share[n];
       }
     });
-    if (this.told) { // how much worse the place shown explains this than the best chord of the song would
-      const { tone, chord } = this.told, here = likes[this.nameAt[chord]][tone];
-      let best = here;
-      for (const one of likes) best = Math.max(best, one[tone]);
-      this.odd += (Math.log(best / here) / trust - this.odd) * Math.min(1, 0.04 * count);
-    }
     let total = 0;
     for (let t = 0; t < 12; t++) {
       if (this.tones[t] < 1e-6) { this.tones[t] = 0; continue; }
@@ -408,11 +410,13 @@ export class Place {
     const parts = this.opens.map((from, p) => sum.subarray(from, this.opens[p + 1] ?? count).reduce((total, one) => total + one, 0));
     // Two verses alike are told apart by what came before: on from here, unless another place is clearly better.
     const worth = parts.map((mass, p) => (p === this.part || p === this.part + 1 ? mass : mass * knobs.near));
+    const next = this.part + 1;
+    if (next < worth.length && this.chord === this.opens[next] - 1) worth[next] *= knobs.eager; // its last chord
     const likely = worth.indexOf(Math.max(...worth));
     if (likely !== this.candidate) this.turned = 0;
     this.candidate = likely;
-    this.turned = likely !== this.part && worth[likely] > worth[this.part] * knobs.margin ? this.turned + HOP : 0;
     const ending = likely === this.part + 1 && this.chord >= this.lineOpen[(this.opens[likely] ?? count) - 1];
+    this.turned = likely !== this.part && worth[likely] > worth[this.part] * (ending ? knobs.ahead : knobs.margin) ? this.turned + HOP : 0;
     if (now || this.turned > (ending ? knobs.settled : knobs.early)) this.part = likely;
     const [from, to] = [this.opens[this.part], this.opens[this.part + 1] ?? count];
     let chord = from;

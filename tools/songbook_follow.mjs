@@ -44,7 +44,7 @@ const old = (score, song) => {
   return { hear: (look) => { const at = follower.hear(look); const line = score.lines.find((one) => at.units < one.to) || score.lines.at(-1);
     const first = score.lines.find((one) => one.from >= score.starts[at.part] - 1e-6); return { section: first.section, line: line.section === first.section ? line.line : 0 }; } };
 };
-const fresh = Place && ((score, song) => new Place(song, { knobs: KNOBS }));
+const fresh = Place && ((score, song) => new Place(song, { knobs: KNOBS, keyed: true }));
 for (const how of HOWS) for (const [name, make] of [["antes", process.env.NEW ? null : old], ["ahora", process.env.OLD ? null : fresh]]) {
   if (!make) continue;
   const out = [];
