@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.219
+
+- Cancionero: la canción cabe entera también con «Reducir movimiento», pedir una canción no se corta cuando empieza otra y al acabar la lista se puede elegir otra
+
 ## 0.10.218
 
 - Cancionero: los móviles siguen solos la parte que se canta, el agente busca acordes por toda la web y cada canción puede tener su dibujo
