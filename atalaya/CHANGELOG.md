@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.207
+
+- El Cancionero permite abrir el ensayo del iPad en MIDIWeb Browser y conectar el piano por Bluetooth desde Ensayo. Avisa si quedan cambios por guardar antes de cambiar de navegador.
+
 ## 0.10.206
 
 - El Cancionero guarda el último ensayo de cada canción, recupera los cambios sin conexión y permite practicar por compases con tempo progresivo, acompañamiento y piano MIDI.
