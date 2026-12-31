@@ -184,8 +184,8 @@ function fakeAudio(t, route = async () => {}) {
     setSinkId(id) { return route(id); }
     close() { audio.closed++; return Promise.resolve(); }
     createGain() { return { gain: { setTargetAtTime: (level) => audio.levels.push(level) }, connect() {} }; }
-    createBuffer() { audio.allocations++; return { copyToChannel() {} }; }
-    createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); } }; }
+    createBuffer() { audio.allocations++; return { copyToChannel(data) { this.samples = data; } }; }
+    createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); audio.inspect?.(this.buffer); } }; }
   };
   t.mock.method(globalThis, "setInterval", (tick) => { audio.tick = tick; return 0; });
   t.after(() => { delete globalThis.AudioContext; });
@@ -297,6 +297,36 @@ test("the stand follows the sounding chord between beats, including after a live
   player.close();
 });
 
+test("ten rounds of the workshop allocate only three distinct bars and play the exact five stems", async (t) => {
+  const plan = band();
+  const part = plan.parts[0];
+  plan.bpm = 96;
+  part.bars = [["C"], ["C/E"], ["C/G"], ["C"]];
+  const reference = part.bars.map((_, bar) => renderStems(plan, part, bar));
+  const audio = fakeAudio(t);
+  const buffers = new Set();
+  let track = 0, bytes = 0;
+  audio.inspect = (buffer) => {
+    const stem = reference[Math.floor(track / 5) % 4][track % 5];
+    assert.deepEqual(buffer.samples, stem);
+    buffers.add(buffer);
+    bytes += stem.byteLength;
+    track++;
+  };
+  const player = playBand({ read: () => plan, startId: part.id, loop: true, volume: 1,
+    position: () => {}, done: assert.fail, failed: assert.fail });
+  await new Promise(setImmediate);
+  for (let i = 1; i < 40; i++) {
+    audio.currentTime = i * 2.5;
+    audio.tick();
+  }
+  player.close();
+  assert.equal(track, 200);
+  assert.equal(bytes, 48_000_000);
+  assert.equal(audio.allocations, 15);
+  assert.equal([...buffers].reduce((sum, buffer) => sum + buffer.samples.byteLength, 0), 3_600_000);
+});
+
 test("a loop reuses its audio after volume and mute edits, but honours changes to the notes and instruments", async (t) => {
   const plan = band();
   plan.bpm = 120;
@@ -307,9 +337,12 @@ test("a loop reuses its audio after volume and mute edits, but honours changes t
     position: () => {}, done: assert.fail, failed: assert.fail });
   await new Promise(setImmediate);
   const next = (allocations) => {
+    const played = [];
+    audio.inspect = (buffer) => played.push(buffer.samples);
     audio.currentTime += 2;
     audio.tick();
     assert.equal(audio.allocations, allocations);
+    assert.deepEqual(played, renderStems(plan, part, 0));
   };
   assert.equal(audio.allocations, 5);
   part.levels[1] = 15;
