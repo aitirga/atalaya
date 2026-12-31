@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.211
+
+- Atalaya escribe con tu plan de Claude o ChatGPT los repasos que pidas al tutor de ajedrez de Aijune. La llave se pega en Ajustes, en Tus planes de IA, donde también se elige el modelo. Nunca usa la clave de OpenAI.
+
 ## 0.10.210
 
 - Cancionero permite comparar 26 estilos sin perder el pulso, guardar bases personales y cambiar el tempo en el mezclador. En directo se puede repetir una parte y girar la pantalla sin interrumpir el acompañamiento. El arrastre de acordes responde antes en hojas largas.
