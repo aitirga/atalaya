@@ -1331,8 +1331,8 @@ print or to follow on a phone.
   change it, nudge it or take it away; tap a letter to put one there. The line is
   shown as it is on the sheet, cut out of its photo, beside its chord. **Revisar**
   goes from one doubtful chord to the next, each settled with a tap. **Tono** says the
-  key and takes the whole song straight to another, its chords spelled as they are
-  written there, or up and down by semitones. A chord is built from its root, its
+  key and takes the whole song straight to another, or up and down by semitones. The black keys
+  are always called C#, Eb, F#, Ab and Bb, however a chord was typed, read or found. A chord is built from its root, its
   kind, its tensions (b9, #11, 13...) and its bass, or typed (`C7b9/E`, `CΔ`, `C/D`);
   major sevenths are shown as Δ. The
   buttons add up (`m` and then `7` is m7), the chords of the key are at hand, and a
@@ -1501,8 +1501,12 @@ print or to follow on a phone.
 - **Rehearsal**. Open a song to rehearse and edit on one sheet. Tap a line to start there, or
   jump there during playback. Hold the words to put a chord there or, with «Letra», to rewrite the
   line where it is; three taps go straight to its words. Tap a chord to edit it or drag it to
-  another syllable. «Editar» turns the sheet itself into the editor: a tap on any line writes in it,
-  Enter splits it, an empty line separates two verses, and each part has its tools in its heading.
+  another syllable. «Editar» turns the sheet itself into the editor, for one thing at a time. It opens in
+  «Acordes»: a tap chooses a chord or the letter where one goes, again or outside lets go, and nothing is
+  written. In «Letra» a tap on any line writes in it, an empty line separates two verses, and each part has
+  its tools in its heading. Enter makes another line, there and in a line rewritten without going into «Editar»,
+  where Enter in an empty one ends. The arrows beside them, the arrow keys or a finger across the sheet go to the
+  song before or after, and «Editar» stays open.
   With a MIDI piano, a chord played there goes over the letter with the caret. What is written in a
   chorus goes to the others with the same words, unless «Solo aquí» is chosen. «Seguir» scrolls the sheet. «Ampliar atril»
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.

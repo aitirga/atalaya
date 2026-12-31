@@ -120,6 +120,8 @@ async def test_the_next_copy_waits_for_the_one_before(lpd, monkeypatch):
         while paper.busy:
             seen.add(paper.job["state"])
             await asyncio.sleep(0.002)
+        while len(lpd.jobs) < 3:  # it notes the last one once it is all sent
+            await asyncio.sleep(0.002)
     assert paper.job["state"] == "sent" and len(lpd.jobs) == 3 and "waiting" in seen
     monkeypatch.setattr(printer, "BUSY", 0.05)
     lpd.slow = 1000

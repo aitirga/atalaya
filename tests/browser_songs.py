@@ -873,7 +873,7 @@ async def test_three_taps_write_in_the_line_itself_and_in_the_choruses_that_say_
         await stand.saved(alone)
         await expect(field).to_be_focused()
         await everywhere.click()
-        await page.keyboard.press("Enter")
+        await page.get_by_role("button", name="Listo", exact=True).click()
         await expect(field).to_have_count(0)
         await stand.saved(
             [written, verses[0], written, verses[1], written],
@@ -1021,6 +1021,45 @@ async def test_editing_the_song_where_it_is_read(house, engine, width, height):
         await expect(field).to_have_count(0)
         await stand.saved([verse, chorus, middle, ["Sei zazpi"], last, ["Azkena"]])
         assert next(one for one in house.store.songs if one["title"] == "Beste izena")
+
+
+@pytest.mark.parametrize(("engine", "width", "height"), SCREENS)
+async def test_enter_makes_another_line_wherever_the_words_are_written(house, engine, width, height):
+    chorus, last = ["Gora gora beti", "Hator"], ["GORA GORA BETI", "Hator"]
+    middle = ["Gora, gora beti!", "Hator"]
+    async with words_of(house, engine, width, height, CHORUSES) as stand:
+        page, hand = stand.page, stand.hand
+        # A line on its own: one after another, and Enter in an empty one ends it without cutting the verse in two.
+        await hand.tap(*await stand.place(1, 0, 4), times=3)
+        field = page.get_by_role("textbox", name="Letra de la línea")
+        await expect(field).to_be_focused()
+        await page.evaluate("getSelection().modify('move', 'forward', 'lineboundary')")
+        await page.keyboard.press("Enter")
+        await page.keyboard.type("Berria")
+        await expect(field.locator(".sb-line")).to_have_text(["Bat bi hiru", "Berria"])
+        await page.keyboard.press("Enter")
+        await page.keyboard.type("Beste bat")
+        await page.keyboard.press("Enter")
+        await expect(field.locator(".sb-line")).to_have_text(["Bat bi hiru", "Berria", "Beste bat", ""])
+        await page.keyboard.press("Enter")
+        await expect(field).to_have_count(0)
+        verse = ["Bat bi hiru", "Berria", "Beste bat", "Lau bost"]
+        await stand.saved([chorus, verse, middle, ["Sei zazpi"], last])
+        # In «Letra» the whole part is at hand, and it goes on in the same way at its foot.
+        await page.get_by_role("button", name="Editar canción").click()
+        await page.get_by_role("radio", name="Letra", exact=True).click()
+        await expect(page.get_by_label("Título", exact=True)).to_be_visible()
+        field = page.get_by_role("textbox", name="Letra de la parte")
+        await hand.tap(*await stand.place(3, 0, 4))
+        await expect(field).to_be_focused()
+        await page.evaluate("getSelection().modify('move', 'forward', 'lineboundary')")
+        for words in ("Zortzi", "Bederatzi"):
+            await page.keyboard.press("Enter")
+            await page.keyboard.type(words)
+        await page.keyboard.press("Enter")
+        await page.get_by_role("button", name="Listo", exact=True).click()
+        await expect(field).to_have_count(0)
+        await stand.saved([chorus, verse, middle, ["Sei zazpi", "Zortzi", "Bederatzi"], last])
 
 
 @pytest.mark.parametrize(("engine", "width", "height"), SCREENS)

@@ -465,6 +465,7 @@ a.sg-song:active { transform: scale(0.985); }
   .se-kit .btn > .icon + span { display: none; }
   .se-kit .se-tone { gap: 3px; }
   .se-edit { padding-inline: 0; }
+  .se-mode { margin-inline: 0; padding-inline: 0; }
   .se-edit .se-section-head { margin-right: -6px; }
   .se-part-tools .round { width: 32px; }
 }

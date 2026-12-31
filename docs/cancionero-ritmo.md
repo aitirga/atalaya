@@ -6,11 +6,18 @@ Abre una canción en **Casa → Tools → Cancionero**. En una sola hoja puedes 
 
 1. Pulsa **Tocar**. En **Ajustes** eliges si suena la parte en bucle, desde un punto o la canción entera. La barra muestra el acorde actual y el siguiente, y los pulsos corren por su borde. En la hoja, una sola raya a la izquierda señala la parte por la que vas y las demás se atenúan un poco. El acorde que toca va subrayado. Es experimental y se quita en **Ajustes → Punto en vivo**. El ensayo es privado. Las personas que siguen el QR permanecen en su sitio.
 2. Toca la letra para situarte en esa línea. Se activa **Desde aquí**. Si ya estás tocando, el acompañamiento salta a ese compás sin repetir la cuenta de entrada. El navegador recuerda dónde empezar la próxima vez.
-3. Mantén pulsada la letra para poner un acorde o corregirla ahí mismo. Sin levantar el dedo puedes llevar la marca a otra sílaba. Al soltar, el selector se abre abajo en **Acorde**: elige uno y queda puesto. Con **Letra** escribes en ese mismo renglón, con el cursor donde tocaste. Tres toques seguidos van directos a la letra. **Listo** o Intro terminan y **Cancelar** o Esc lo dejan como estaba.
+3. Mantén pulsada la letra para poner un acorde o corregirla ahí mismo. Sin levantar el dedo puedes llevar la marca a otra sílaba. Al soltar, el selector se abre abajo en **Acorde**: elige uno y queda puesto. Con **Letra** escribes en ese mismo renglón, con el cursor donde tocaste. Tres toques seguidos van directos a la letra. Intro abre otra línea debajo, y en una vacía termina, igual que **Listo**. **Cancelar** o Esc lo dejan como estaba.
 4. Toca un acorde para cambiarlo. Arrástralo por la hoja para moverlo. La hoja no se desplaza, salvo si dejas el dedo quieto junto a un borde. El ajuste favorece los comienzos de palabra y de sílaba y evita pisar otro acorde. Suelta fuera de la hoja o pulsa Esc para cancelar.
 5. En **⋯** están el tamaño de la letra, que también usarás en directo, y **Seguir**, que puedes desactivar para desplazarte a mano. **Entera** intenta encajar la canción por columnas. **Solo la hoja** deja la misma vista que en directo, donde también puedes tocar un acorde para saltar a él. Vuelve con el botón de las flechas hacia dentro o con Esc.
 
-**Editar** convierte la hoja en el editor, sin abrir nada al lado. Un toque en cualquier renglón escribe en él. Intro lo parte y Borrar al principio lo une al de arriba. Una línea vacía separa dos estrofas y puedes pegar una letra entera. El título, el autor y el nombre de cada parte se cambian en su sitio. Junto al nombre están los botones para mover, duplicar, unir o eliminar la parte. Encima quedan el tono, la foto y las demás herramientas.
+**Editar** convierte la hoja en el editor, sin abrir nada al lado, y se edita una cosa cada vez:
+
+- **Acordes**, que es como se abre. Un toque elige un acorde o la sílaba donde va uno. Otro toque ahí mismo, o fuera de la letra, lo suelta. Nunca se pone a escribir texto.
+- **Letra**. Un toque en cualquier renglón escribe en él. Intro abre otra línea o parte la que hay, y Borrar al principio la une a la de arriba. Una línea vacía separa dos estrofas y puedes pegar una letra entera. El título, el autor y el nombre de cada parte se cambian en su sitio. Junto al nombre están los botones para mover, duplicar, unir o eliminar la parte.
+
+Las flechas de los lados pasan a la canción anterior o a la siguiente sin salir de **Editar**. También valen las flechas del teclado y deslizar el dedo a izquierda o derecha por la hoja, editando o no.
+
+Las teclas negras se llaman siempre Do♯, Mi♭, Fa♯, La♭ y Si♭, se escriban como se escriban.
 
 Con un piano MIDI conectado, toca un sitio de la letra en **Editar** y toca el acorde en el piano: queda puesto ahí, y otro acorde lo sustituye. También cambia el acorde que tengas elegido. Si no aparece el piano, pulsa **Conectar piano**.
 

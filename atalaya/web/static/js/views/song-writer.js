@@ -162,7 +162,7 @@ const alikeAtEnd = (one, other) => {
 /**
  * `lines` are the ones being written, with the chords they show. `at` counts the letters from the first of them.
  * `top` is where the line touched was on the screen, to be written right there.
- * `onWrite(text)` tells what they say now, `onLeave(by, x)` that the caret goes out of them up (-1) or down (1).
+ * Enter makes another line of them. `onWrite(text)` tells what they say now, `onLeave(by, x)` that the caret goes out of them up (-1) or down (1).
  * With a `piano`, `onPlay(line, letter, name)` tells the chord played there, or null, and `said` answers in its bar.
  */
 export function Writer({ lines, at, top = null, whole, notation, hint, piano, said, onWrite, onDone, onCancel, onChord, onPlay, onBis, onLeave, onStep, children }) {
@@ -295,8 +295,11 @@ export function Writer({ lines, at, top = null, whole, notation, hint, piano, sa
       const place = chosen(page.current);
       if (type === "insertParagraph" || type === "insertLineBreak") {
         event.preventDefault();
-        if (whole && place) splice(...place, "\n");
-        else if (!whole) onDone();
+        if (!place) return;
+        // Another line, there and then. Of a line on its own, Enter in an empty one ends the writing.
+        const row = written(page.current).slice(0, place[0]).split("\n").length - 1;
+        if (whole || lettersOf(page.current.children[row]).trim()) splice(...place, "\n");
+        else onDone();
         return;
       }
       if (event.isComposing || !place) return;
@@ -353,8 +356,8 @@ export function Writer({ lines, at, top = null, whole, notation, hint, piano, sa
   // Its buttons do not take the caret, nor the press that comes with the tap that opened it, which would choose the line.
   const keep = (event) => (!page.current.contains(event.target) || event.timeStamp - born < 400) && event.preventDefault();
   return html`<div class=${`se-write${whole ? " whole" : ""}`} ref=${box} onMouseDown=${keep}>
-    <div class="se-ink" ref=${page} contenteditable="plaintext-only" role="textbox" aria-multiline=${String(whole)} aria-label=${whole ? "Letra de la parte" : "Letra de la línea"}
-      autocapitalize="sentences" autocorrect="on" spellcheck=${false} enterkeyhint=${whole ? "enter" : "done"} data-hint=${hint} onClick=${onTouch}
+    <div class="se-ink" ref=${page} contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label=${whole ? "Letra de la parte" : "Letra de la línea"}
+      autocapitalize="sentences" autocorrect="on" spellcheck=${false} enterkeyhint="enter" data-hint=${hint} onClick=${onTouch}
       onInput=${() => { live.current.onWrite(written(page.current)); if (!composing.current) show(); }} onKeyDown=${onKeyDown}
       onPaste=${(event) => {
         const place = chosen(page.current);

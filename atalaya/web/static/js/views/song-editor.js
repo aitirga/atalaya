@@ -792,7 +792,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
     change(dropChord(song, s, l, index));
     onSelect(null);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (event) => {
       if (event.target.closest?.("input, textarea, select, [role=dialog]") || event.metaKey || event.ctrlKey) return;
       if (/^[a-g]$/i.test(event.key) && !event.altKey) { // on a computer it is simply written
@@ -1036,10 +1036,24 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
     const part = now().sections[s];
     return () => { const i = now().sections.indexOf(part); return i < 0 ? s : i; };
   };
+  /** The lines opened with Enter and left empty, before or after the ones written, go: they are not the space
+   * between two verses. */
+  const trim = () => {
+    const open = writing.current;
+    const { from, count } = open.states.get(now()) || {};
+    if (open.whole || !(count > 1)) return;
+    const { lines } = now().sections[open.s];
+    const bare = (l) => !lines[l].text.trim() && !lines[l].chords.length;
+    let [first, end] = [from, from + count];
+    while (end - first > 1 && bare(end - 1)) end--;
+    while (end - first > 1 && bare(first)) first++;
+    if (end - first < count) rewrite([...lines.slice(0, from), ...lines.slice(first, end), ...lines.slice(from + count)], { count: end - first });
+  };
   /** End what is being written, all of it one step back. True if an empty line made two parts of one. */
   const leave = (which = null) => {
     const open = writing.current;
     if (!open || (which !== null && which !== open.turn)) return false;
+    trim();
     hold(null);
     const last = now();
     const { alone, count, twins, base } = open.states.get(last) || {};
@@ -1241,7 +1255,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
     select(null);
     step();
   };
-  useEffect(() => {
+  useLayoutEffect(() => { // with what is on the screen, or an Escape in a hurry would go past the tray
     const onKey = (event) => {
       const free = !selection && !writing.current && !event.defaultPrevented && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
         && !event.target.closest?.("input, select, textarea, [role=radiogroup], .se-tray") && !document.querySelector('[role="dialog"], [role="menu"], .sa-desk[data-wide], .sa-now[data-playing]');
