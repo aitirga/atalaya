@@ -1463,7 +1463,8 @@ print or to follow on a phone.
 - **On a guest's phone**, while somebody leads: the song is written whole, a repeated chorus with its words again, and
   the page moves by itself to the part being sung. Whoever moves it with a finger is left there, and **Hemen goaz**
   goes back. **Berez jarraitu**, in the letter's settings, keeps it still. Between songs it shows the next one with its
-  picture, and what comes after it.
+  picture, and what comes after it. A song that begins while somebody writes in the search does not take them away;
+  once they have asked for theirs, the next one does.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
   on every phone with the QR and on the TV, whole; the part being sung stands out while the

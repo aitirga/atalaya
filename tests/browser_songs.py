@@ -3215,3 +3215,104 @@ async def test_the_picture_of_a_song_is_drawn_changed_and_taken_out(house, tmp_p
             assert house.store.find(house.song["id"])["art"] is None and not errors
         finally:
             await browser.close()
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+async def test_a_song_that_begins_does_not_take_a_guest_from_what_they_write(house, engine):
+    names = ("Primera", "Segunda", "Tercera")
+    made = [
+        house.store.add(
+            {"title": name, "sections": [{"kind": "verse", "lines": [{"text": f"letra {name}", "chords": []}]}]}
+        )
+        for name in names
+    ]
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(viewport={"width": 390, "height": 700}, service_workers="block")
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        home = house.url.split("/#")[0]
+
+        async def lead(**state):
+            answer = await page.request.post(f"{home}/api/songs/live", data=state, headers={"Origin": home})
+            assert answer.ok, await answer.text()
+
+        try:
+            await lead(on=True)
+            told = await (await page.request.get(f"{home}/api/songs")).json()
+            await page.goto(f"{home}/cancionero#{told['share']['url'].split('#')[1]}")
+            field = page.get_by_label("Bilatu kantua")
+            await field.fill("terc")
+            await expect(page.locator(".bk-coming")).to_have_count(0)  # what is found, right under it
+            await lead(song=made[0]["id"])
+            back = page.get_by_role("button", name="Jarraitu")
+            await expect(back).to_contain_text("Primera")
+            await expect(field).to_have_value("terc")
+            # Once they have asked for it, the next song takes them along as everybody.
+            await page.get_by_role("button", name="Tercera abestu nahi dut").click()
+            await field.fill("")
+            await expect(page.locator(".bk-wishes")).to_contain_text("Tercera")
+            await expect(back).to_be_visible()
+            await lead(song=made[1]["id"])
+            await expect(page.locator(".bk-head h1")).to_contain_text("Segunda")
+            await expect(back).to_have_count(0)
+            # Whoever goes to read another song is left there.
+            await page.get_by_role("button", name="Kantuak").click()
+            await page.locator(".bk-pick", has_text="Primera").click()
+            await lead(song=made[2]["id"])
+            await expect(back).to_contain_text("Tercera")
+            await expect(page.locator(".bk-head h1")).to_contain_text("Primera")
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
+async def test_the_whole_song_is_in_sight_on_an_upright_ipad(house, motion):
+    """With less motion asked for, the letter was measured as it was before each change, and verses stayed out."""
+    line = {
+        "text": "una línea bastante larga de la canción",
+        "chords": [{"name": "C", "at": 0}, {"name": "G", "at": 18}],
+    }
+    song = house.store.add({"title": "Seis estrofas", "sections": [{"kind": "verse", "lines": [line] * 4}] * 6})
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(
+            viewport={"width": 820, "height": 1180}, reduced_motion=motion, service_workers="block"
+        )
+        page.set_default_timeout(12000)
+        home = house.url.split("/#")[0]
+        try:
+            for state in ({"on": True}, {"song": song["id"]}):
+                assert (await page.request.post(f"{home}/api/songs/live", data=state, headers={"Origin": home})).ok
+            await page.goto(f"{home}/#/casa/tools/canciones/directo")
+            await expect(page.locator(".sv-paper.fit .sb-section")).to_have_count(6)
+            await page.wait_for_function(
+                """() => {
+                const box = document.querySelector('.sv-paper.fit').getBoundingClientRect();
+                return [...document.querySelectorAll('.sv-paper .sb-section')].every((part) => {
+                    const { left, right, top, bottom } = part.getBoundingClientRect();
+                    return left >= box.left && right <= box.right && top >= box.top && bottom <= box.bottom + 1;
+                });
+            }"""
+            )
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize("width", [390, 820])
+async def test_after_the_last_song_there_is_a_way_to_choose_another(house, width):
+    async with async_playwright() as pw:
+        browser = await pw.webkit.launch()
+        page = await browser.new_page(viewport={"width": width, "height": 844}, service_workers="block")
+        page.set_default_timeout(12000)
+        home = house.url.split("/#")[0]
+        try:
+            for state in ({"on": True}, {"song": house.song["id"]}):
+                assert (await page.request.post(f"{home}/api/songs/live", data=state, headers={"Origin": home})).ok
+            await page.goto(f"{home}/#/casa/tools/canciones/directo")
+            await page.get_by_role("button", name="Elegir otra").click()
+            await expect(page.locator(".sq-panel")).to_be_visible()
+        finally:
+            await browser.close()

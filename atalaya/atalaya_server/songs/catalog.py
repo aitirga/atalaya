@@ -159,6 +159,8 @@ def ranked(links: list[Link], titles: list[str], author: str) -> list[Link]:
 
 async def page_of(session: aiohttp.ClientSession, url: str) -> str:
     async with session.get(url, allow_redirects=False) as response:
+        if response.status == 500 and response.url.path == "/busca.php" and not await response.read():
+            return ""  # what LaCuerda answers when it has no song with that title
         if response.status != 200:
             raise ValueError(f"status {response.status}")
         data = bytearray()

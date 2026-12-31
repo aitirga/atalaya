@@ -669,6 +669,8 @@ html.singing .panel { z-index: 59; }
 /* `--lift`: how much it goes up, as it is, for what is edited to be over the tray or the keyboard (song-writer.js). */
 .sv-paper { position: absolute; inset: calc(0px - var(--lift, 0px)) 0 var(--lift, 0px); padding: 14px 16px 14px 6px; overscroll-behavior: contain; overflow-anchor: none; transition: top 0.2s ease-out, bottom 0.2s ease-out; }
 .sv-paper .sb-sheet { display: block; font-size: var(--size); }
+/* app.css makes every change last an instant, and Fit would measure the letter as it was before. */
+@media (prefers-reduced-motion: reduce) { .sv-paper, .sv-paper * { transition: none !important; } }
 .sv-paper :is(.sb-section, .sb-again) { margin-bottom: 0.95em; break-inside: avoid; }
 .sv-paper [data-section] { border-radius: 0.6em; }
 .sv-paper.fit { overflow: hidden; column-gap: 34px; column-fill: auto; }

@@ -253,7 +253,7 @@ function Coming({ songs: [first, ...rest], numbers, live, open }) {
     ${live.queue.length > 1 && rest.length > 0 && html`<p>Gero: ${rest.map((song) => song.title).join(" · ")}</p>`}</section>`;
 }
 
-function Cover({ book, live, open, hearts, love, add, seek, asking }) {
+function Cover({ book, live, open, hearts, love, add, seek, asking, writing }) {
   const field = useRef(null);
   useEffect(() => { // they came to ask for one
     if (!asking) return;
@@ -271,6 +271,10 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
     return () => clearTimeout(timer);
   }, [note]);
   const words = search.trim();
+  writing.current = !!words || !!seeking;
+  useEffect(() => () => { writing.current = false; }, []);
+  // What is found goes right under what they write: the keyboard leaves room for little else.
+  useLayoutEffect(() => { document.activeElement === field.current && field.current?.scrollIntoView({ block: "start" }); }, [!words]);
   const more = book.more || [];
   const shown = find(book.songs, words, true);
   const others = words ? find(more, words) : all ? more.map((song) => ({ song })) : [];
@@ -297,7 +301,7 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
   return html`${live ? html`<header class="bk-mast">
       ${scene && html`<img src=${`/static/songbook/covers/${book.art}-small.webp`} alt="" />`}
       <div><h1>${book.title}</h1>${book.subtitle && html`<p>${book.subtitle}</p>`}</div></header>
-    <${Coming} songs=${coming} numbers=${book.songs} live=${live} open=${open} />` : html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
+    ${!words && html`<${Coming} songs=${coming} numbers=${book.songs} live=${live} open=${open} />`}` : html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
       ${(scene || book.art === "koroa") && html`<img class="bk-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" width="900" height="1275" />`}
       ${book.art === "arbola" && html`<svg class="bk-tree" viewBox="0 0 100 112" aria-hidden="true">
         <path d="M46 96h8v14h-8z" fill="#785232" />
@@ -309,7 +313,7 @@ function Cover({ book, live, open, hearts, love, add, seek, asking }) {
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
     </header>`}
-    ${live && html`<${Wishes} book=${book} live=${live} hearts=${hearts} love=${love} />
+    ${live && !words && html`<${Wishes} book=${book} live=${live} hearts=${hearts} love=${love} />
       <h2 class="bk-what">Zer abestu nahi duzu?</h2>
       <p class="bk-hint">Markatu bihotz batekin edo bilatu beste edozein kantu. Gidariak ikusiko du.</p>`}
     ${(book.seek || book.songs.length + more.length > 9) && html`<label class="bk-search"><${Arrow} d=${LENS} /><input ref=${field} type="search" enterkeyhint="search" placeholder=${live && book.seek ? "Izenburua, abeslaria edo letra" : "Izenburua edo letra"} aria-label="Bilatu kantua" value=${search} onInput=${(event) => setSearch(event.target.value)}
@@ -393,8 +397,13 @@ function Book() {
   // Between songs, or back from another app: not in the middle of one, nor of what they are writing.
   useFresh(!!book && (following.current || ident === null) && !document.activeElement?.matches("input") && !document.querySelector(".bk-search input")?.value, [live?.song, ident, !live]);
   const target = live ? live.song : undefined;
+  const writing = useRef(false); // words in the search: a song that begins does not take them away
+  const asked = useRef(false); // they have asked for what they left the song for, and go on with everybody at the next one
   useEffect(() => {
-    if (!book || target === undefined || !following.current) return;
+    if (!book || target === undefined) return;
+    if (following.current && writing.current && target !== null) return setFollowing(false);
+    if (!following.current && asked.current && ident === null && !writing.current) following.current = true;
+    if (!following.current) return;
     led.current = target;
     show(target);
   }, [target, !!book, following.current]);
@@ -417,12 +426,13 @@ function Book() {
   const open = (next) => {
     const id = next === null ? null : book.songs[next].id;
     if (live) setFollowing(id === live.song);
+    asked.current = false;
     led.current = id;
     if (id !== null) setAsking(0);
     show(id);
   };
   const ask = () => { open(null); setAsking((n) => n + 1); };
-  const heart = (song, on) => setHearts((now) => (on ? [...now.filter((id) => id !== song), song] : now.filter((id) => id !== song)));
+  const heart = (song, on) => (asked.current ||= on, setHearts((now) => (on ? [...now.filter((id) => id !== song), song] : now.filter((id) => id !== song))));
   const love = (song, on) => {
     heart(song, on);
     // Not heard: the heart goes back, so that nobody waits for a song that was never asked for.
@@ -444,7 +454,7 @@ function Book() {
   }, (error) => ["", (error.status && error.status < 504 && error.status !== 500 && error.message) || "Ezin izan da bilatu. Saiatu berriro."]);
   const index = book.songs.findIndex((song) => song.id === ident);
   return html`${index < 0
-      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} asking=${asking} />`
+      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} asking=${asking} writing=${writing} />`
       : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
     ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }

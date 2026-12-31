@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
 
+import aiohttp
 import pytest
 from aiohttp import web
 from atalaya_server import songs
@@ -504,3 +505,17 @@ async def test_open_session_only_protects_the_current_song(house, monkeypatch):
     playing.clear()
     home.store.save()
     await until(lambda: now.get("source"))
+
+
+async def test_an_empty_error_of_lacuerda_means_it_has_no_such_song(aiohttp_client):
+    async def search(request):
+        said = {"nada": "", "roto": "<b>Fatal error</b>"}[request.query["exp"]]
+        return web.Response(status=500, text=said, content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/busca.php", search)
+    client = await aiohttp_client(app)
+    async with aiohttp.ClientSession() as session:
+        assert await catalog.page_of(session, str(client.make_url("/busca.php?canc=1&exp=nada"))) == ""
+        with pytest.raises(ValueError, match="status 500"):
+            await catalog.page_of(session, str(client.make_url("/busca.php?canc=1&exp=roto")))

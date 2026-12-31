@@ -3,6 +3,9 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../vendor/preact-htm.js";
 
+const WIDEST = 0.08; // the type, as a share of the width
+const NARROWEST = 11; // a column among others, in times the size of its type: some twenty letters
+
 /** `most` is the largest type, as a share of the screen's height. What does not fit even with the `least` one is
  * marked "over", for its style to say what then. It is measured again with each `what`. A change in `edited` keeps the
  * size while the song still fits, and nothing is measured with `hold`: what is under somebody's hand stays there. */
@@ -39,8 +42,11 @@ export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, edite
         return low;
       };
       for (let count = 1; count <= columns; count += 1) {
+        // Not so large for a narrow place that its words are cut, nor columns where hardly any fits.
+        const high = Math.round(Math.min(innerHeight * tallest, wide * WIDEST, count > 1 ? wide / count / NARROWEST : Infinity));
+        if (count > 1 && high <= least) break;
         el.style.columnCount = count;
-        const most = largest(least, Math.round(innerHeight * tallest), holds);
+        const most = largest(least, high, holds);
         if (!holds(most)) continue;
         // As large as it goes, or somewhat smaller for its lines to be whole: one broken among many matters little.
         const whole = broken(most) ? largest(least, most, (size) => holds(size) && !broken(size)) : most;

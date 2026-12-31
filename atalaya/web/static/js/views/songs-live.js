@@ -173,7 +173,7 @@ function Singing({ song, number, live, notation, home, send, back, leave, paper,
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
     <${Listen} ear=${ear} />
     ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
-    <button type="button" class="sl-next" aria-label=${live.next ? "Canción siguiente" : "No quedan más"} disabled=${!live.next} onClick=${() => send({ song: live.next })}><span>${live.next ? "Canción siguiente" : "No quedan más"}</span><${Icon} name="next" /></button>
+    <button type="button" class="sl-next" aria-label=${live.next ? "Canción siguiente" : "Elegir otra"} onClick=${() => (live.next ? send({ song: live.next }) : back())}><span>${live.next ? "Canción siguiente" : "Elegir otra"}</span><${Icon} name=${live.next ? "next" : "list"} /></button>
   </div>`;
 }
 
@@ -229,7 +229,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
       <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
       <${Listen} ear=${ear} />
       ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
-      <button type="button" class="sv-after" disabled=${!next} onClick=${() => send({ song: next.id })}><span><small>${next ? "Siguiente" : "No quedan más"}</small>${next && html`<b>${next.title}</b>`}</span><${Icon} name="next" /></button>
+      <button type="button" class="sv-after" onClick=${() => (next ? send({ song: next.id }) : setOpen(true))}><span><small>${next ? "Siguiente" : "Ya habéis cantado todas"}</small><b>${next ? next.title : "Elegir otra"}</b></span><${Icon} name=${next ? "next" : "list"} /></button>
     </div>`}
     ${over && html`<div class="sv-shade" onClick=${() => setOpen(false)}></div>`}
     ${list && html`<div class="sv-side"><${Panel} songs=${songs} others=${others} live=${live} send=${send} pick=${pick} seek=${seek} onPeek=${onPeek} /></div>`}
