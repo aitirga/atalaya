@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiohttp import web
 from atalaya_server import songs
 from atalaya_server.agents.accounts import Agents
 from atalaya_server.agents.clients import Answer, Status
@@ -119,6 +120,19 @@ async def expect_closed(page, count):
 async def house(aiohttp_client, tmp_path):
     hub = DemoHub()
     app = create_app(hub, static_dir=WEB, language="es")
+    release = SimpleNamespace(old=None, new="second-release")
+
+    @web.middleware
+    async def next_build(request, handler):
+        # A test can change the served shell and worker together on the same origin.
+        response = await handler(request)
+        if release.old and request.path in {"/", "/sw.js"}:
+            response.text = response.text.replace(release.old, release.new)
+            if request.path == "/":
+                response.headers["X-App-Build"] = release.new
+        return response
+
+    app.middlewares.append(next_build)
     data = {
         "a": {"guitar": "20101011", "strings": "10000000", "stroke": "pick"},
         "b": {"guitar": "20010101", "strings": "10001000", "stroke": "strum"},
@@ -138,7 +152,7 @@ async def house(aiohttp_client, tmp_path):
     )
     client = await aiohttp_client(app)
     url = f"{client.make_url('/')}#/casa/tools/canciones/{song['id']}"
-    yield SimpleNamespace(url=url, model=model, store=store, song=song, assistant=assistant)
+    yield SimpleNamespace(url=url, model=model, store=store, song=song, assistant=assistant, release=release)
     await assistant.close()
 
 
@@ -572,6 +586,60 @@ async def test_offline_start_from_draft_and_saved_tab_survives_reconnecting_whil
             await expect(status).to_have_text("Guardado")
             await page.get_by_role("link", name="Abrir la canción").click()
             await expect(page.get_by_role("radio", name="Acordes", exact=True)).to_be_checked()
+            assert not errors
+        finally:
+            await browser.close()
+
+
+async def test_rehearsal_stages_an_update_and_reloads_once_when_safe(house):
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        page = await browser.new_page()
+        page.set_default_timeout(12000)
+        await page.add_init_script(STUDIO)
+        await page.add_init_script("sessionStorage.opens = Number(sessionStorage.opens || 0) + 1")
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        build = page.locator('meta[name="app-build"]')
+        url = house.url + "/ensayo"
+        try:
+            await page.goto(url)
+            await page.locator(".sa-desk").wait_for()
+            await page.wait_for_function("() => !!navigator.serviceWorker.controller")
+            original = await build.get_attribute("content")
+            await page.get_by_role("button", name="Añadir compás").click()
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await page.get_by_role("button", name="Tocar", exact=True).click()
+            await expect(page.locator(".sa-beats [data-active=true]")).to_have_count(1)
+            await page.context.set_offline(True)
+            await page.get_by_role("button", name="Cuerdas", exact=True).click()
+            await page.evaluate("""() => {
+                window.swaps = 0;
+                navigator.serviceWorker.addEventListener("controllerchange", () => window.swaps++);
+                window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+            }""")
+            house.release.old = original
+            await page.context.set_offline(False)
+            await page.wait_for_function("() => window.swaps === 1")
+            await expect(build).to_have_attribute("content", original)
+            await expect(page.get_by_role("button", name="Parar", exact=True)).to_be_visible()
+            assert await page.evaluate("contexts.length === 1 && contexts[0].state === 'running'")
+            await page.get_by_role("button", name="Parar", exact=True).click()
+            # A stopped rehearsal is still an editor. Let the deferred update try again.
+            await page.wait_for_timeout(1200)
+            await expect(build).to_have_attribute("content", original)
+            await page.get_by_role("link", name="Volver a las canciones").click()
+            await expect(build).to_have_attribute("content", house.release.new, timeout=10000)
+            await page.goto(url)
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("2")
+            await expect(page.get_by_role("button", name="Cuerdas", exact=True)).to_have_attribute(
+                "aria-pressed", "true"
+            )
+            await page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+            await page.get_by_role("button", name="Guardar", exact=True).click()
+            await expect(page.locator(".sa-rehearsal header small")).to_have_text("Guardado")
+            assert await page.evaluate("sessionStorage.opens") == "2"
+            assert house.store.rehearsal(house.song["id"])["rev"] == 1
             assert not errors
         finally:
             await browser.close()
