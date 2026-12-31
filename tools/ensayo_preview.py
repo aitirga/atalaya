@@ -10,6 +10,7 @@ from aiohttp import web
 from atalaya_server import __version__, checkup, songs
 from atalaya_server.ai import Assistant
 from atalaya_server.app import create_app
+from atalaya_server.assistant_routes import ASSISTANT, TOOLBOX
 from atalaya_server.demo import DemoHub
 from atalaya_server.songs.arrangement import clean
 from atalaya_server.songs.store import Songs
@@ -24,6 +25,13 @@ PARTS = [
     ("bridge", "Pausa", ["F", "G"], [False, False, False, True, True]),
     ("end", "Final", ["C"], [False, False, True, True, False]),
 ]
+PROMPTS = {
+    "intro": ["Marca cuatro pulsos.", "Prepara la mano izquierda."],
+    "verse": ["Empieza en la tónica.", "Cambia solo el bajo.", "Sube a la quinta.", "Vuelve a la posición inicial."],
+    "chorus": ["Escucha la séptima.", "Toca más suave.", "Mantén el pulso.", "Deja que suene."],
+    "bridge": ["Respira.", "Prepara el final."],
+    "end": ["Levanta las manos a la vez."],
+}
 
 
 class Workshop(Songs):
@@ -60,12 +68,16 @@ def preview(folder: Path, snapshot: Path | None = None) -> web.Application:
     hub = DemoHub()
     app = create_app(hub, static_dir=WEB, language="es")
     checkup.setup(app, checkup.Checkup(hub, None, lambda: {"zigbee": None, "robots": None, "atalaya": __version__}))
-    assistant = Assistant(Toolbox(hub), None)
+    app[TOOLBOX] = Toolbox(hub)
+    app[ASSISTANT] = assistant = Assistant(app[TOOLBOX], None)
     store = Workshop.demo()
     songs.setup(app, folder, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB, demo=store)
     sections, parts = [], []
     for kind, name, chords, enabled in PARTS:
-        lines = [{"text": str(i + 1), "chords": [{"name": chord, "at": 0}]} for i, chord in enumerate(chords)]
+        lines = [
+            {"text": text, "chords": [{"name": chord, "at": 0}]}
+            for text, chord in zip(PROMPTS[kind], chords, strict=True)
+        ]
         sections.append({"kind": kind, "name": name, "lines": lines})
         parts.append(
             {

@@ -95,6 +95,7 @@ test("audio clock starts the loop after one count-in, stop releases the context 
     resume() { return Promise.resolve(); }
     close() { closed++; return Promise.resolve(); }
     createGain() { return { gain: {}, connect() {} }; }
+    createWaveShaper() { return { connect() {} }; }
     createBuffer() { return { copyToChannel() {} }; }
     createBufferSource() { return { connect() {}, start(at) { scheduled.push([this.loop, at]); } }; }
   };

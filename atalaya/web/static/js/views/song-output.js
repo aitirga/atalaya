@@ -3,11 +3,34 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { supportsMidi } from "../songs-midi.js";
+import { MAX_VOLUME } from "../songs-volume.js";
 import { readPref, writePref } from "../store.js";
 
 const KEY = "songs.output";
 const devices = globalThis.navigator?.mediaDevices;
 const capable = !!(globalThis.AudioContext?.prototype.setSinkId && devices?.enumerateDevices);
+// The standalone beat and the full band can now share a page. Keep them on
+// the same output, and retire the other clock before starting a new one.
+const players = new EventTarget();
+
+export function Monitor({ volume, change, label = "Volumen de escucha" }) {
+  const last = useRef(0.3);
+  if (volume > 0) last.current = volume;
+  const value = Math.round(volume * 100), max = MAX_VOLUME * 100;
+  const adjust = (delta) => change(Math.min(max, Math.max(0, value + delta)) / 100);
+  return html`<div class="sa-monitor" role="group" aria-label="Nivel de salida" data-boost=${value > 100 ? "" : null}>
+    <button type="button" aria-label=${value ? "Silenciar escucha" : "Recuperar volumen"} onClick=${() => change(value ? 0 : last.current)}>
+      <${Icon} name=${value ? "volume" : "mute"} />
+    </button>
+    <button type="button" aria-label="Bajar volumen" disabled=${!value} onClick=${() => adjust(value > 100 ? -25 : -5)}>−</button>
+    <input type="range" min="0" max=${max} aria-label=${label} aria-valuetext=${`${value} %`} value=${value}
+      style=${{ "--fill": value / max }} onInput=${(e) => change(+e.target.value / 100)} />
+    <button type="button" aria-label="Subir volumen" disabled=${value === max} onClick=${() => adjust(value >= 100 ? 25 : 5)}>+</button>
+    <button type="button" class="sa-percent" aria-label="Volver al 100 % de volumen" title="Volver al 100 %" onClick=${() => change(1)}>
+      ${value} %<${Icon} name="refresh" />
+    </button>
+  </div>`;
+}
 
 // Zero is a valid preference when following the visual pulse. Never unmute on
 // the user's behalf, even on a new song or with a different speaker connected.
@@ -27,14 +50,28 @@ export function useSongOutput(onLost) {
   const lost = useRef(onLost);
   const scan = useRef(0);
   lost.current = onLost;
-  const select = (id) => {
+  const select = (id, broadcast = true) => {
     const value = id === "default" ? "" : id;
     if (value !== sink) scan.current++;
     disconnect(false);
     setProblem("");
     setSink(value);
-    writePref(KEY, value || null);
+    if (broadcast) {
+      writePref(KEY, value || null);
+      players.dispatchEvent(new CustomEvent("output", { detail: value }));
+    }
   };
+  useEffect(() => {
+    const play = (event) => { if (event.detail !== lost) lost.current(); };
+    const sync = (event) => { if (event.detail !== sink) select(event.detail, false); };
+    players.addEventListener("play", play);
+    players.addEventListener("output", sync);
+    return () => {
+      players.removeEventListener("play", play);
+      players.removeEventListener("output", sync);
+    };
+  }, [sink]);
+  const claim = () => players.dispatchEvent(new CustomEvent("play", { detail: lost }));
   const refresh = async (changed = false) => {
     const request = ++scan.current;
     try {
@@ -73,7 +110,7 @@ export function useSongOutput(onLost) {
     } catch { setProblem("No se eligió otra salida. También puedes hacerlo en el dispositivo."); }
   };
   const warning = disconnected && "La salida elegida se ha desconectado. Vuelve a conectarla o elige otra en Salida de audio.";
-  return { sink, options, problem, warning, select, refresh, pick };
+  return { sink, options, problem, warning, select, refresh, pick, claim };
 }
 
 export function Output({ output, disabled }) {

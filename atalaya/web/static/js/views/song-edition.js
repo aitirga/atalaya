@@ -30,6 +30,15 @@ function track(id, request) {
   return task;
 }
 
+// Returning straight to the stage can overlap the last save on editor unmount.
+// Never send the stage's temporary levels back to the rehearsal.
+export async function savedForStage(id) {
+  if (writing.has(id)) await writing.get(id);
+  const { arrangement } = await songsApi(`/${id}/arrangement`);
+  if (arrangement && !validPlan(arrangement)) throw new Error("Arreglo no válido");
+  return arrangement;
+}
+
 // A tab can leave Ensayo while offline. Only resume drafts explicitly queued by
 // automatic saving. The server checks the revision even for these background PUTs.
 export function resumeRehearsals() {
@@ -84,7 +93,7 @@ export function useOfflineRehearsal(waiting) {
   const [local, setLocal] = useState(null);
   useEffect(() => {
     const follow = () => {
-      const id = /^#\/casa\/tools\/canciones\/([0-9a-f]{12})\/ensayo$/.exec(location.hash)?.[1];
+      const id = /^#\/casa\/tools\/canciones\/([0-9a-f]{12})(?:\/ensayo)?$/.exec(location.hash)?.[1];
       setLocal((current) => {
         if (current?.id === id) return current;
         if (!waiting || !id) return null;
@@ -98,7 +107,13 @@ export function useOfflineRehearsal(waiting) {
     addEventListener("hashchange", follow);
     return () => removeEventListener("hashchange", follow);
   }, [waiting]);
-  return local;
+  // Both links already name the full sheet. Keep this URL when dismissing
+  // the fallback. A second hashchange during reconnect could reopen it.
+  return local && { ...local, openSheet: (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setLocal(null);
+  } };
 }
 
 export function useEdition(id, song, rhythm, notation, practice) {

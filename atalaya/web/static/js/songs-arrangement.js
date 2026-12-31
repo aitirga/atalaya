@@ -76,30 +76,44 @@ export function newPart(pattern, kind = "verse", name = KINDS[kind]) {
   };
 }
 
-// A rest occupies a whole bar. A chord that could not be read stays a rest, so later bars do not shift.
-export function fromSheet(song, { pattern, bpm }) {
+// Match the printed, unfolded stand, including repeated choruses and blank lines.
+// Only the arrangement goes into a draft or a PUT. Locations stay on this screen.
+export function sheetCues(song) {
   const counts = {};
   let unread = 0, count = 0, overflow = false;
   const parts = [];
-  for (const section of unfolded(song).sections) {
+  for (const [sectionIndex, section] of unfolded(song).sections.entries()) {
     const kind = Object.hasOwn(KINDS, section.kind) ? section.kind : "verse";
     counts[kind] = (counts[kind] || 0) + 1;
     const name = cleanName(section.name || "") || `${KINDS[kind]} ${counts[kind]}`;
-    const bars = section.lines.flatMap((line) => line.chords.map((item) => {
+    const points = [];
+    const lines = section.lines.filter((line) => line.text || line.chords.length);
+    const bars = lines.flatMap((line, row) => line.chords.map((item, index) => {
+      points.push({ row, index });
       const chord = readChord(item.name);
+      // Unknown chords take up a bar too, so the following bars still line up.
       if (!chord) { unread++; return []; }
       return [shiftChord(chord, song.capo || 0)];
     }));
-    if (!bars.length) bars.push([], [], [], []);
+    if (!bars.length) {
+      bars.push([], [], [], []);
+      for (let i = 0; i < bars.length; i++) points.push({ row: Math.floor(i * lines.length / bars.length), index: null });
+    }
     for (let i = 0; i < bars.length; i += PART_BARS) {
       const group = bars.slice(i, i + PART_BARS);
       if (parts.length === MAX_PARTS || count + group.length > MAX_BARS) { overflow = true; break; }
       count += group.length;
-      const part = newPart(pattern, kind, i ? cleanName(`${name} · ${1 + i / PART_BARS}`) : name);
-      parts.push({ ...part, bars: group });
+      parts.push({ kind, name: i ? cleanName(`${name} · ${1 + i / PART_BARS}`) : name, bars: group,
+        section: sectionIndex, points: points.slice(i, i + PART_BARS) });
     }
     if (overflow) break;
   }
+  return { parts, unread, overflow };
+}
+
+export function fromSheet(song, { pattern, bpm }) {
+  const { parts: cues, unread, overflow } = sheetCues(song);
+  const parts = cues.map(({ kind, name, bars }) => ({ ...newPart(pattern, kind, name), bars }));
   if (!parts.length) parts.push(newPart(pattern));
   return { plan: { bpm, meter: pattern.meter, parts }, unread, overflow };
 }

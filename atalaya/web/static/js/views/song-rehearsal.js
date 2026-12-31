@@ -1,70 +1,25 @@
 // Ensayo: a private arrangement and an audio transport, independent of the shared stand.
-import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { showChord } from "../../songbook/model.js";
+import { setPianoLevel } from "../chord-sound.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import {
-  MAX_BARS, MAX_PARTS, PART_BARS, barCount, changeMeter, copyPart, duration, fromSheet, newPart, patternFor, practiceFor, pulses, resizeBars, splitPart,
+  MAX_BARS, MAX_PARTS, PART_BARS, barCount, changeMeter, copyPart, duration, fromSheet, newPart, patternFor, practiceFor, resizeBars, sheetCues, splitPart,
 } from "../songs-arrangement.js";
-import { audible, exportBand, playBand } from "../songs-band.js";
+import { audible, exportBand } from "../songs-band.js";
+import { findBar, followEdits, linkSheet } from "../songs-cues.js";
 import { MIN_BPM, MAX_BPM } from "../songs-pulse.js";
-import { readPref, toast, writePref } from "../store.js";
+import { toast } from "../store.js";
 import { BarEditor, Generator, Mixer, Parts, countOf } from "./song-arranger.js";
 import { lastPractice, rememberPractice, useEdition } from "./song-edition.js";
+import { PracticeSheet } from "./song-practice-sheet.js";
 import { MidiButton } from "./song-midi.js";
-import { MutedMonitor, Output, useSongOutput } from "./song-output.js";
-import { rhythmSettings, useTempoInput } from "./song-rhythm.js";
+import { MutedMonitor, Output } from "./song-output.js";
+import { useTempoInput } from "./song-rhythm.js";
+import { Transport, listeningSettings, useBand } from "./song-transport.js";
 
 const timeOf = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
-function useBand(editor, rhythm, practice) {
-  const [scope, setScope] = useState(["song", "here"].includes(practice?.scope) ? practice.scope : "part");
-  const [playing, setPlaying] = useState(false);
-  const [cursor, setCursor] = useState(null);
-  const [volume, setVolume] = useState(rhythm.volume);
-  const [countIn, setCountIn] = useState(rhythm.countIn);
-  const [error, setError] = useState("");
-  const player = useRef(null);
-  const stop = () => {
-    player.current?.close();
-    player.current = null;
-    setPlaying(false);
-    setCursor(null);
-  };
-  const output = useSongOutput(stop);
-  useEffect(() => { if (output.warning) setError(""); }, [output.warning]);
-  useEffect(() => {
-    addEventListener("pagehide", stop);
-    return () => { removeEventListener("pagehide", stop); stop(); };
-  }, []);
-  const config = (patch) => {
-    if ("volume" in patch) { setVolume(patch.volume); player.current?.volume(patch.volume); }
-    if ("countIn" in patch) setCountIn(patch.countIn);
-    writePref("songs.monitor", JSON.stringify({ volume, countIn, ...patch }));
-  };
-  const play = (practice) => {
-    if (player.current) return stop();
-    setError("");
-    const failed = (reason) => {
-      stop();
-      setError(reason === "sink" ? "La salida elegida no está disponible. Conecta el piano o cambia la salida." : "No se pudo iniciar el audio. Comprueba la salida elegida.");
-    };
-    try {
-      const startId = scope === "song" ? editor.plan.parts[0].id : editor.selected;
-      let started = false;
-      player.current = playBand({
-        read: editor.read, startId, loop: scope === "part", practice, countIn, volume, sink: output.sink,
-        position: (at) => {
-          setCursor(at);
-          if (!started) { started = true; editor.played(); }
-        },
-        done: stop, failed,
-      });
-      setPlaying(true);
-    } catch { failed(); }
-  };
-  return { scope, setScope, playing, cursor, volume, countIn, error, output, config, play, stop, mix: () => player.current?.mix() };
-}
 
 function Download({ plan, disabled }) {
   const job = useRef(null);
@@ -121,50 +76,12 @@ function LoopControls({ part, notation, loop, update, bpm, disabled }) {
   </section>`;
 }
 
-/** The bar that stays in view, and under it only what changes how the next take sounds. */
-function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, piano, loop, updateLoop }) {
+function Setup({ plan, part, band, tempo, notation, changeMeterTo, mark, canSplit, maxBars, piano, loop, updateLoop, available }) {
   const [expanded, expand] = useState(false);
   const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
-  const practicing = loop && (loop.partial || loop.step > 0);
-  const range = loop?.partial ? { ...part, bars: part.bars.slice(loop.first, loop.last + 1) } : part;
-  const available = loop ? audible(range) : plan.parts.slice(scope === "song" ? 0 : index).some(audible);
-  const section = cursor?.section ?? (scope === "song" ? 0 : index);
-  const current = plan.parts[section];
-  const bar = cursor?.bar ?? loop?.first ?? 0;
-  const bpm = cursor?.bpm ?? loop?.initial;
   const number = (cursor?.number ?? 0) + 1;
-  const first = cursor?.count;
-  const beats = pulses(plan.meter);
-  const chords = cursor?.chords ?? current.bars[bar];
-  const chord = cursor?.chord ?? 0;
-  const nextBar = cursor?.queued ?? (bar === loop?.last ? current.bars[loop.first] : current.bars[bar + 1] ?? plan.parts[section + 1]?.bars[0]);
-  const label = (name) => name ? showChord(name, notation) : "—";
-  const status = first ? "Entrada" : label(chords[chord]);
-  const following = chords[chord + 1] ?? nextBar?.[0];
-  const next = first ? label(chords[0]) : (following || nextBar ? label(following) : null);
-  return html`<section class="sa-transport" aria-label="Reproducción de ensayo">
-    <div class="sa-now">
-      <div class="sa-chord">
-        <small><b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
-        <div class="sa-chord-line">
-          <strong data-long=${String(status.length > 8)}>${status}</strong>
-          <span>${next ? html`Después · <b>${next}</b>` : "Final"}</span>
-        </div>
-      </div>
-      <div class="sa-beats" aria-label=${`${beats} pulsos por compás`}>
-        ${Array.from({ length: beats }, (_, i) => html`<i data-active=${String(cursor?.beat === i)}></i>`)}
-      </div>
-      <button type="button" class="sg-primary sa-play" aria-pressed=${String(playing)} disabled=${!playing && (measuring || !available)} onClick=${() => band.play(loop)}>
-        <${Icon} name=${playing ? "stop" : "play"} />${playing ? "Parar" : "Tocar"}
-      </button>
-      ${practicing && html`<div class="sa-loop-cue">
-        <span>${loop.first === loop.last ? `Compás ${loop.first + 1}` : `Compases ${loop.first + 1}–${loop.last + 1}`}${cursor && !first ? ` · Vuelta ${cursor.lap}` : ""}</span>
-        <b>${bpm}${bpm < plan.bpm ? ` → ${plan.bpm}` : ""} BPM</b>
-      </div>`}
-    </div>
-  </section>
-  ${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de ${loop?.partial ? "los compases seleccionados" : "esta parte"}.</p>`}
+  return html`${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de ${loop?.partial ? "los compases seleccionados" : "esta parte"}.</p>`}
   ${available && html`<${MutedMonitor} volume=${band.volume} change=${(volume) => band.config({ volume })} />`}
   ${(band.output.warning || band.error) && html`<p class="sg-warn" role="alert">${band.output.warning || band.error}</p>`}
   <div class="sa-setup card">
@@ -196,10 +113,10 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
         onClick=${() => expand(!expanded)}><${Icon} name="repeat" />Ajustar bucle</button>`}
       ${!playing && piano}
       ${playing && loop?.partial && html`<p class="sg-note">Para cambiar los compases del bucle, pulsa Parar.</p>`}
-      ${cursor && !first && !loop?.partial && html`<div class="sa-mark sg-row">
+      ${cursor && !cursor.count && !loop?.partial && html`<div class="sa-mark sg-row">
         <span>${`Compás ${number} de ensayo`}</span>
         ${scope === "part" && number <= maxBars && number !== part.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(false)}>Fijar ${number} ${number === 1 ? "compás" : "compases"}</button>`}
-        ${canSplit && bar + 1 < current.bars.length && html`<button type="button" class="btn small" onClick=${() => mark(true)}>Dividir tras el compás ${bar + 1}</button>`}
+        ${canSplit && cursor.bar + 1 < plan.parts[cursor.section].bars.length && html`<button type="button" class="btn small" onClick=${() => mark(true)}>Dividir tras el compás ${cursor.bar + 1}</button>`}
       </div>`}
     </div>
     ${loop && expanded && html`<${LoopControls} part=${part} notation=${notation} bpm=${plan.bpm} loop=${loop} update=${updateLoop} disabled=${playing || measuring} />`}
@@ -208,39 +125,44 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
 
 /** Set once and left alone: how it is heard here and what leaves this device. */
 function Listening({ plan, band, measuring, reset, auto, automatic }) {
-  const { playing, volume, countIn, output, config } = band;
+  const { playing, countIn, output, config } = band;
   const [sure, setSure] = useState(false);
   return html`<section class="sa-listen card">
     <div class="sa-heading"><h3>Escucha y descarga</h3><${Download} plan=${plan} disabled=${measuring || !plan.parts.some(audible)} /></div>
     <div class="sa-listen-row">
       <label class="sr-check"><input type="checkbox" checked=${countIn} disabled=${playing} onChange=${(e) => config({ countIn: e.target.checked })} /> Entrada de un compás</label>
-      <label class="sa-volume"><${Icon} name="volume" /><span>Volumen de escucha</span><input type="range" min="0" max="100" aria-label="Volumen de escucha" value=${Math.round(volume * 100)}
-        style=${{ "--fill": volume }} onInput=${(e) => config({ volume: +e.target.value / 100 })} /></label>
     </div>
+    <p class="sg-note">Puedes subir el volumen de escucha hasta el 600 % en la franja roja. Toca el porcentaje para volver al 100 %. Si el sonido se distorsiona, baja el nivel.</p>
     <${Output} output=${output} disabled=${playing} />
     <details class="sa-options"><summary>Opciones del arreglo</summary>
       <label class="sr-check"><input type="checkbox" checked=${auto} onChange=${(e) => automatic(e.target.checked)} />Guardar automáticamente en Atalaya</label>
       <p class="sg-note">${auto ? "Al tocar o editar, el arreglo queda guardado para la próxima vez." : "Guarda con el botón Guardar. Los cambios se quedan en este navegador hasta entonces."} Esta preferencia se aplica a los ensayos de este navegador.</p>
-      <p class="sg-note">El WAV incluye todas las partes y sus volúmenes, sin la entrada. El volumen de escucha solo se usa al tocar. El arreglo es independiente de la hoja.</p>
+      <p class="sg-note">El WAV incluye todas las partes y sus volúmenes, sin la entrada. El volumen de escucha solo se usa al tocar. Los cambios del arreglo se guardan aparte de la letra y los acordes de la hoja.</p>
       ${reset && html`<button type="button" class="btn small" data-sure=${sure || null} disabled=${playing || measuring}
         onClick=${() => { if (sure) reset(); setSure(!sure); }} onBlur=${() => setSure(false)}><${Icon} name="refresh" />${sure ? "¿Volver a empezar desde la hoja?" : "Volver a importar las partes de la hoja"}</button>`}
     </details>
   </section>`;
 }
 
-function Desk({ id, song, notation, editor, rhythm, band, practice }) {
+function Desk({ id, song, notation, editor, rhythm, band, practice, workspace }) {
   const { plan, selected, change } = editor;
   const index = plan.parts.findIndex((one) => one.id === selected);
   const part = plan.parts[index], count = barCount(plan);
   const [settings, configure] = useState(practice);
   const match = settings?.selected === selected && settings.length === part.bars.length;
   const loop = band.scope === "part" ? practiceFor(part, plan.bpm, match ? settings : {}) : null;
+  const [place, setPlace] = useState(() => match && Number.isInteger(practice.startBar) && practice.startBar >= 0
+    ? { id: selected, bar: practice.startBar } : null);
+  const start = band.scope === "here" && place?.id === selected && place.bar < part.bars.length ? place : null;
   const updateLoop = (edits) => configure({ ...(match && edits ? settings : {}), ...edits, selected, length: part.bars.length });
   useLayoutEffect(() => {
     if (!match) { updateLoop(null); return; }
     const { first, last, initial, step, length } = settings;
-    rememberPractice(id, { selected, scope: band.scope, length, first, last, initial, step });
-  }, [selected, part.bars.length, settings, band.scope]);
+    rememberPractice(id, { selected, scope: band.scope, startBar: start?.bar, length, first, last, initial, step });
+  }, [selected, part.bars.length, settings, band.scope, start]);
+  const range = loop ? part.bars.slice(loop.first, loop.last + 1) : part.bars.slice(start?.bar || 0);
+  const available = band.scope === "song" ? plan.parts.some(audible) :
+    audible({ ...part, bars: range }) || (!loop && plan.parts.slice(index + 1).some(audible));
   const [generating, generate] = useState(false);
   const [capture, setCapture] = useState(null);
   const tempo = useTempoInput(null, (bpm) => {
@@ -251,9 +173,9 @@ function Desk({ id, song, notation, editor, rhythm, band, practice }) {
   const room = MAX_BARS - count;
   const canDuplicate = canSplit && room >= part.bars.length;
   const maxBars = Math.min(PART_BARS, room + part.bars.length);
-  const setParts = (parts, choice = selected) => { band.stop(); change({ ...plan, parts }, choice); };
+  const setParts = (parts, choice = selected) => { band.stop(); setPlace(null); change({ ...plan, parts }, choice); };
   const patch = (edits, stroke, structural = false) => {
-    if (structural) band.stop();
+    if (structural) { band.stop(); setPlace(null); }
     const latest = editor.read();
     change({ ...latest, parts: latest.parts.map((one) => one.id === selected ? { ...one, ...edits } : one) }, selected, stroke && `${selected}/${stroke}`);
     if (!structural) band.mix();
@@ -282,6 +204,7 @@ function Desk({ id, song, notation, editor, rhythm, band, practice }) {
     setParts(parts, pair[1].id);
   };
   const select = (ident) => {
+    setPlace(null);
     if (band.scope === "part" && selected !== ident) band.stop();
     editor.select(ident);
   };
@@ -311,14 +234,60 @@ function Desk({ id, song, notation, editor, rhythm, band, practice }) {
       setCapture(null);
     } else if (plan.bpm !== bpm) change({ ...plan, bpm });
   };
-  return html`<div class="sa-desk">
-    <${Transport} plan=${plan} part=${part} index=${index} band=${band} tempo=${tempo} notation=${notation}
+  const [wide, setWide] = useState(false);
+  const desk = useRef(null);
+  const cues = useMemo(() => workspace && sheetCues(song), [song]);
+  const links = useMemo(() => cues && linkSheet(plan, cues), [plan, cues]);
+  const previous = useRef(cues);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = cues;
+    if (!before || !workspace.local || editor.conflict) return;
+    const updated = followEdits(plan, before, cues);
+    if (updated === plan) return;
+    if (updated.parts.some((one, i) => one.bars.length !== plan.parts[i].bars.length)) {
+      band.stop();
+      setPlace(null);
+    }
+    change(updated, selected, "sheet");
+  }, [cues]);
+  const position = band.cursor?.section ?? (band.scope === "song" ? 0 : index);
+  const bar = band.cursor?.bar ?? loop?.first ?? start?.bar ?? 0;
+  const seek = (section, row, chord) => {
+    const at = findBar(links, position, section, row, chord);
+    if (!at) return toast("Esta parte de la hoja no está en el arreglo.");
+    const from = { id: plan.parts[at.section].id, bar: at.bar };
+    editor.select(from.id);
+    band.setScope("here");
+    setPlace(from);
+    if (band.playing) band.play(null, from, true);
+  };
+  const link = links?.[index];
+  const mix = (at, edits, stroke) => {
+    const current = editor.read(), parts = current.parts.slice();
+    parts[at] = { ...parts[at], ...edits };
+    change({ ...current, parts }, selected, stroke && `${parts[at].id}/${stroke}`);
+    band.mix();
+  };
+  return html`<div class="sa-desk" ref=${desk} data-sheet=${workspace ? "" : null} data-wide=${wide ? "" : null}>
+    <${Transport} plan=${plan} index=${index} band=${band} measuring=${tempo.measuring} notation=${notation}
+      loop=${loop} start=${start} available=${available} mix=${mix} />
+    <div class="sa-workspace">
+    ${workspace && html`<${PracticeSheet} song=${song} notation=${notation} workspace=${workspace} desk=${desk} wide=${wide} setWide=${setWide}
+      link=${links[position]} bar=${bar} band=${band} seek=${seek} available=${available} />`}
+    <div class="sa-controls">
+    <${Setup} plan=${plan} part=${part} band=${band} tempo=${tempo} notation=${notation} available=${available}
       piano=${html`<${MidiButton} songId=${id} editor=${editor} disabled=${tempo.measuring} part=${part} meter=${plan.meter}
         notation=${notation} limit=${maxBars} extra=${canSplit ? room : 0} accept=${acceptMidi} />`} loop=${loop} updateLoop=${updateLoop}
       changeMeterTo=${(meter) => change(changeMeter(plan, meter))} mark=${mark} canSplit=${canSplit} maxBars=${maxBars} />
     ${editor.info?.unread > 0 && html`<p class="sg-warn">${editor.info.unread} acordes sin reconocer. Revisa los compases vacíos.</p>`}
     ${editor.info?.overflow && html`<p class="sg-warn">La hoja supera la capacidad del arreglo. Se han importado solo las primeras partes.</p>`}
     <${Parts} plan=${plan} total=${`${countOf(count)} · ${timeOf(duration(plan))}`} selected=${selected} cursor=${band.cursor} select=${select} add=${add} canAdd=${canSplit && room > 0} />
+    ${link && !link.exact && !link.split && html`<div class="sa-different sg-row">
+      <span class="sg-note">«${part.name}» tiene compases propios. La hoja conserva sus acordes.</span>
+      <button type="button" class="btn small" disabled=${band.playing || tempo.measuring || link.cue.bars.length > maxBars}
+        onClick=${() => patch({ bars: link.cue.bars }, null, true)}>Usar acordes de la hoja</button>
+    </div>`}
     <div class="sa-editors">
       <${Mixer} part=${part} meter=${plan.meter} patch=${patch} measuring=${tempo.measuring} generate=${() => { band.stop(); generate(true); }} />
       <${BarEditor} key=${part.id} part=${part} index=${index} length=${plan.parts.length} maxBars=${maxBars} notation=${notation} loop=${loop}
@@ -328,24 +297,23 @@ function Desk({ id, song, notation, editor, rhythm, band, practice }) {
     ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
     <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${song.sections && reset}
       auto=${editor.auto} automatic=${editor.automatic} />
+    </div>
+    ${workspace?.tray}
+    ${workspace?.panel}
+    </div>
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
       volume=${band.volume} changeVolume=${(volume) => band.config({ volume })} sink=${band.output.sink} warning=${band.output.warning} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
   </div>`;
 }
 
-export function Rehearsal({ id, song, notation, home, modes }) {
-  const [rhythm] = useState(() => {
-    const base = rhythmSettings(`songs.rhythm.${id}`);
-    try {
-      const { countIn, volume } = JSON.parse(readPref("songs.monitor"));
-      if (typeof countIn === "boolean" && Number.isFinite(volume) && volume >= 0 && volume <= 1) return { ...base, countIn, volume };
-    } catch { /* use the practice settings of this song */ }
-    return base;
-  });
+export function Rehearsal({ id, song, notation, home, workspace, openSheet }) {
+  const [rhythm] = useState(() => listeningSettings(id));
   const [practice] = useState(() => lastPractice(id));
   const editor = useEdition(id, song, rhythm, notation, practice);
   const band = useBand(editor, rhythm, practice);
+  useLayoutEffect(() => { setPianoLevel(band.volume); }, [band.volume]);
+  useLayoutEffect(() => () => setPianoLevel(1), []);
   const [typing, setTyping] = useState(false);
   const step = (action) => { band.stop(); action(); };
   // The number of bars must be committed as a whole (typing "12" should
@@ -367,6 +335,7 @@ export function Rehearsal({ id, song, notation, home, modes }) {
   useEffect(() => {
     const key = (event) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, textarea") || document.querySelector('[role="dialog"]')) return;
+      if (workspace && !event.target.closest?.(".sa-controls, .sa-floating, .se-head")) return;
       event.preventDefault();
       step(event.shiftKey ? editor.redo : editor.undo);
     };
@@ -378,23 +347,26 @@ export function Rehearsal({ id, song, notation, home, modes }) {
     onBlurCapture=${() => setTyping(false)}>
     <header class="se-head">
       <a class="round" href=${home} aria-label="Volver a las canciones"><${Icon} name="back" /></a>
-      <div class="grow"><h2>${song.title || "Sin título"}</h2><small role="status">${editor.saving ? "Guardando…" : typing ? "Editando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "No se pudo abrir" : editor.status + (editor.offline ? " · Sin conexión" : "")}</small></div>
+      <div class="grow"><h2>${song.title || "Sin título"}</h2>
+        <span class="sa-status"><span>Ensayo · </span><small role="status">${editor.saving ? "Guardando…" : typing ? "Editando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "No se pudo abrir" : editor.status + (editor.offline ? " · Sin conexión" : "")}</small></span>
+      </div>
       <button type="button" class="round" aria-label="Deshacer arreglo" disabled=${!editor.canUndo} onClick=${() => step(editor.undo)}><${Icon} name="undo" /></button>
       <button type="button" class="round" aria-label="Rehacer arreglo" disabled=${!editor.canRedo} onClick=${() => step(editor.redo)}><${Icon} name="redo" /></button>
       <button type="button" class="btn small" disabled=${!(typing || editor.unsaved) || editor.saving || editor.conflict}
         onClick=${() => { finish(); editor.save(); }}>Guardar</button>
     </header>
-    <div class="se-bar">${modes || (editor.offline
+    ${!workspace && html`<div class="se-bar">${editor.offline
       ? html`<p class="sg-note">Puedes ensayar y editar aquí. ${editor.auto && !editor.hold ? "Los cambios se sincronizarán al recuperar la conexión." : "Cuando vuelva la conexión, podrás guardar en Atalaya."}</p>`
-      : html`<a class="btn small" href=${`${home}/${id}`}>Abrir la canción</a>`)}</div>
+      : html`<a class="btn small" href=${`${home}/${id}`} onClick=${openSheet}>Abrir la canción</a>`}</div>`}
     ${editor.error && html`<p class="sg-warn" role="alert">${editor.error}</p>`}
     ${editor.hold && !editor.conflict && html`<p class="sg-warn" role="status">Guardado automático en pausa. Pulsa Guardar para sustituir la edición de Atalaya por este borrador.</p>`}
-    ${editor.status === "failed" && html`<button type="button" class="btn" onClick=${editor.load}>Volver a abrir el ensayo</button>`}
+    ${editor.status === "failed" && html`<button type="button" class="btn" onClick=${editor.load}>Volver a abrir el ensayo</button>
+      ${workspace && html`<div class="sa-workspace"><div>${workspace.tools}${workspace.paper(() => {})}</div>${workspace.tray}${workspace.panel}</div>`}`}
     ${editor.conflict && html`<div class="sg-warn" role="alert">
       <p>${editor.removed ? "Este arreglo ya no está en Atalaya. Puedes conservar tu copia para volver a guardarla." : "Hay una edición más reciente en otro dispositivo. Puedes abrirla y recuperar tu borrador con Deshacer, o conservar el tuyo para guardarlo después."}</p>
       <div class="sg-row">${!editor.removed && html`<button type="button" class="btn small" onClick=${() => step(() => editor.resolve(false))}>Abrir la guardada</button>`}
         <button type="button" class="btn small" onClick=${() => editor.resolve(true)}>Conservar mi borrador</button></div>
     </div>`}
-    ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} practice=${practice} />`}
+    ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} practice=${practice} workspace=${workspace} />`}
   </div>`;
 }

@@ -3,8 +3,9 @@ import test from "node:test";
 
 import {
   MAX_BARS, MAX_PARTS, PART_BARS, TRACKS, barCount, brief, changeMeter, cleanName, copyPart, duration,
-  fromSheet, localChoices, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, splitPart, validPlan,
+  fromSheet, localChoices, newPart, parseBar, practiceFor, proposal, pulses, resizeBars, samePlan, sheetCues, splitPart, validPlan,
 } from "../../atalaya/web/static/js/songs-arrangement.js";
+import { findBar, followEdits, linkSheet } from "../../atalaya/web/static/js/songs-cues.js";
 import { audible, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
 import { PATTERNS, RATE, retirePlayback } from "../../atalaya/web/static/js/songs-rhythm.js";
@@ -36,6 +37,61 @@ test("rehearsal unfolds the actual sheet, applies the capo, leaves unread and un
   assert.equal(duration(plan), 8 * 4 * 60 / 115);
   assert.equal(song.sections[0].lines[0].chords[0].name, "C");
   assert.equal(fromSheet({ sections: [] }, rhythm).plan.parts.length, 1);
+});
+
+test("the private stand follows capo, hidden blank lines, repeats and rests without storing any lyrics", () => {
+  const copy = structuredClone(song);
+  copy.sections[0].lines.unshift({ text: "", chords: [] });
+  copy.sections[2].lines.push({ text: "otra", chords: [] });
+  const cues = sheetCues(copy);
+  const { plan } = fromSheet(copy, rhythm);
+  const links = linkSheet(plan, cues);
+  assert.deepEqual(links.map((link) => link.cue.section), [0, 1, 2, 3]);
+  assert.deepEqual(links[0].points.map((at) => [at.row, at.index]), [[0, 0], [0, null]]);
+  assert.deepEqual(links[2].points.map((at) => at.row), [0, 0, 1, 1]);
+  assert.deepEqual(findBar(links, 0, 3), { section: 3, bar: 0 });
+  assert.deepEqual(findBar(links, 0, 2, 1), { section: 2, bar: 2 });
+  assert.equal(findBar(links, 2, 8), null);
+  assert.doesNotMatch(JSON.stringify({ plan, cues }), /otra|Not sent/);
+  assert.doesNotMatch(JSON.stringify(plan), /section|row"|points/);
+});
+
+test("the stand can seek into a split or a long section, and prefers the selected take", () => {
+  const chords = Array.from({ length: 68 }, (_, i) => ({ name: i % 2 ? "C" : "C/E", at: 0 }));
+  const exercise = { sections: [{ kind: "verse", lines: [{ text: "prueba", chords }] }] };
+  const { plan } = fromSheet(exercise, rhythm);
+  const cues = sheetCues(exercise);
+  const [first, end] = plan.parts;
+  assert.deepEqual(findBar(linkSheet(plan, cues), 0, 0, 0, 65), { section: 1, bar: 1 });
+  const moved = { ...plan, parts: [end, first, copyPart(first)] };
+  const links = linkSheet(moved, cues);
+  assert.deepEqual(findBar(links, 2, 0, 0, 10), { section: 2, bar: 10 });
+  assert.deepEqual(findBar(links, 1, 0, 0, 66), { section: 0, bar: 2 });
+  const short = { sections: [{ kind: "intro", lines: [{ text: "parte", chords: chords.slice(0, 4) }] }] };
+  const initial = fromSheet(short, rhythm).plan;
+  const halves = { ...initial, parts: splitPart(initial.parts[0], 2) };
+  const paired = linkSheet(halves, sheetCues(short));
+  assert.deepEqual(findBar(paired, 0, 0, 0, 3), { section: 1, bar: 1 });
+  const grouped = { ...initial.parts[0], bars: [["C/E", "C"], ["C/E", "C"]] };
+  assert.deepEqual(linkSheet({ parts: [grouped] }, sheetCues(short))[0].points.map((at) => at.index), [0, 1, 2, 3]);
+});
+
+test("only matching bars track sheet edits, preserving mixer, personal changes and undo history", () => {
+  const { plan } = fromSheet(song, rhythm);
+  plan.parts[1].bars = [["C/G"]];
+  const snapshot = structuredClone(plan);
+  const before = sheetCues(song), after = sheetCues({ ...song, capo: 0 });
+  assert.equal(followEdits(plan, before, before), plan);
+  const next = followEdits(plan, before, after);
+  assert.deepEqual(next.parts[0].bars, [["C"], []]);
+  assert.equal(next.parts[1], plan.parts[1]);
+  assert.equal(next.parts[3].rows, plan.parts[3].rows);
+  assert.deepEqual(next.parts[3].bars, [["Dm"]]);
+  assert.deepEqual(plan, snapshot);
+  assert.equal(linkSheet(next, after)[1].points[0].index, null);
+  assert.equal(followEdits(plan, before, { ...after, parts: after.parts.slice(1) }), plan);
+  const changed = { ...plan, parts: [...plan.parts].reverse() };
+  assert.equal(followEdits(changed, before, after), changed);
 });
 
 test("offline rehearsal validates saved data and recognizes a confirmed save in server field order", () => {
@@ -184,6 +240,7 @@ function fakeAudio(t, route = async () => {}) {
     setSinkId(id) { return route(id); }
     close() { audio.closed++; return Promise.resolve(); }
     createGain() { return { gain: { setTargetAtTime: (level) => audio.levels.push(level) }, connect() {} }; }
+    createWaveShaper() { return { connect() {} }; }
     createBuffer() { audio.allocations++; return { copyToChannel(data) { this.samples = data; } }; }
     createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); audio.inspect?.(this.buffer); } }; }
   };
@@ -200,6 +257,25 @@ test("practice is bounded by the selected part and the tempo of the arrangement"
   assert.deepEqual(practiceFor(part, 45, { initial: 60, step: 2 }), { first: 0, last: 2, initial: 45, step: 0, partial: false });
   part.bars.length = 1;
   assert.deepEqual(practiceFor(part, 64, { first: 1, last: 2, initial: 96, step: 6 }), { first: 0, last: 0, initial: 63, step: 6, partial: false });
+});
+
+test("a stand tap starts on that bar and continues into the next part from its beginning", async (t) => {
+  const plan = band();
+  const first = plan.parts[0];
+  plan.parts.push(copyPart(first));
+  const audio = fakeAudio(t);
+  let at;
+  const args = { read: () => plan, startId: first.id, volume: 1, position: (p) => { at = p; }, done: assert.fail, failed: assert.fail };
+  for (const startBar of [-1, 3, 0.5]) assert.throws(() => playBand({ ...args, startBar }), RangeError);
+  const player = playBand({ ...args, startBar: 2 });
+  await new Promise(setImmediate);
+  assert.deepEqual([at.section, at.bar, at.number], [0, 2, 0]);
+  audio.currentTime = 240 / plan.bpm;
+  audio.tick();
+  audio.currentTime += 0.12;
+  audio.tick();
+  assert.deepEqual([at.section, at.bar, at.number], [1, 0, 1]);
+  player.close();
 });
 
 test("a practice loop counts in at its starting tempo, wraps only the selected bars and caps each speed increase", async (t) => {

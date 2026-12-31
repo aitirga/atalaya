@@ -1490,7 +1490,18 @@ print or to follow on a phone.
   through the device's audio output and download a loop or a longer WAV. Settings stay on this
   device for each song. Where the browser permits, choose the piano's Bluetooth audio output
   after pairing it in system settings. This choice also applies to «Ensayo».
-- **Rehearsal**. Open «Ensayo» in the editor. Set bars, chords, instrument levels and patterns
+- **Rehearsal**. Open a song to rehearse and edit on one sheet. Tap a line to start there, or
+  jump there during playback. Hold a word to edit its line. Tap a chord to edit it or drag it to
+  another syllable. «Editar» opens the song structure. «Seguir» scrolls the sheet. «Ampliar atril»
+  shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
+  Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless
+  you choose «Usar acordes de la hoja» for that part. Changing the bar count stops playback.
+  The red bar in both views has a local listening level up to 600% with peak limiting, mute,
+  a 100% reset and a floating «Mezcla» panel. Move the panel by its header. In rehearsal the
+  instrument controls edit the current part. In live mode the leader plays the saved arrangement
+  in the selected key, with temporary changes for the current part or the whole song.
+  «Restaurar mezcla» resets them. The audience never receives the arrangement or the mix.
+  Set bars, chords, instrument levels and patterns
   for each section, duplicate a variation, or split a section as it plays. Loop a section or play
   through the arrangement. Under «Ajustar bucle», select the first and last bar and optionally
   raise the tempo each time around until you reach the song's tempo. The browser remembers

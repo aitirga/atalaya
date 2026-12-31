@@ -367,7 +367,7 @@ function App() {
       ${temporary && html`<${TemporaryPage} state=${temps} />`}
       ${!loaded && !temporary && !offline && !rehearsal && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
       ${rehearsal && html`<${Rehearsal} key=${rehearsal.id} id=${rehearsal.id} song=${rehearsal}
-        notation=${rehearsal.notation} home="#/casa/tools/canciones" />`}
+        notation=${rehearsal.notation} openSheet=${rehearsal.openSheet} home="#/casa/tools/canciones" />`}
       ${offline && !temporary &&
       html`<div class="offline-note" role="status">
           <${Icon} name="wifi" />
@@ -424,7 +424,7 @@ for (const gesture of ["gesturestart", "gesturechange", "gestureend"]) {
 document.addEventListener("dblclick", (event) => typing(event.target) || event.preventDefault(), { passive: false });
 
 watchUpdates(() => typing(document.activeElement)
-  || document.querySelector('[role="dialog"], .expenses, .song-editor, .sv-stage:not(.idle), .sl-main.singing, .sr-open[aria-pressed="true"], .sl-roll[aria-pressed="true"], .nu-camera, .nu-scanner, [aria-busy="true"]')
+  || document.querySelector('[role="dialog"], .expenses, .song-editor, .sv-stage:not(.idle), .sl-main.singing, .sa-performance, .sr-open[aria-pressed="true"], .sl-roll[aria-pressed="true"], .nu-camera, .nu-scanner, [aria-busy="true"]')
   || [...document.querySelectorAll('input:not([type]), input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue)
   || [...document.querySelectorAll("video, audio")].some(media => !media.paused && !media.ended));
 

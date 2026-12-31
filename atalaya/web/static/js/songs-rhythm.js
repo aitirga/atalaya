@@ -2,6 +2,7 @@
 // One cell per eighth note. In 6/8 a tap is a dotted quarter (two pulses per bar).
 import { wav } from "./recorder.js";
 import { MAX_BPM, MIN_BPM } from "./songs-pulse.js";
+import { monitor } from "./songs-volume.js";
 
 export const PATTERNS = [
   { name: "Pop", meter: "4/4", rows: ["20000100", "00100010", "21112111"] },
@@ -87,9 +88,7 @@ export function playRhythm({ pattern, bpm, volume, countIn, sink = "" }, failed)
   const session = globalThis.navigator?.audioSession;
   const previous = session?.type;
   const context = new AudioContext();
-  const master = context.createGain();
-  master.gain.value = volume;
-  master.connect(context.destination);
+  const { input: master, volume: setVolume } = monitor(context, volume);
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -123,7 +122,7 @@ export function playRhythm({ pattern, bpm, volume, countIn, sink = "" }, failed)
     else { queue(); resume.catch(stop); }
     return {
       close,
-      volume: (level) => master.gain.setTargetAtTime(level, context.currentTime, 0.015),
+      volume: setVolume,
       step: () => Math.floor((context.currentTime - first) * RATE / bar.length * pattern.rows[0].length) % pattern.rows[0].length,
     };
   } catch (error) {

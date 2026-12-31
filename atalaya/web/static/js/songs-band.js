@@ -4,6 +4,7 @@ import { notesOf } from "../songbook/model.js";
 import { pcm16, wavFile } from "./recorder.js";
 import { barCount, practiceFor, pulses } from "./songs-arrangement.js";
 import { RATE, renderBar, retirePlayback } from "./songs-rhythm.js";
+import { monitor } from "./songs-volume.js";
 
 const SIZE = 4096;
 function wave(harmonics) {
@@ -130,18 +131,17 @@ export async function exportBand(plan, progress = () => {}, signal) {
 // A bar uses the Web Audio clock. The timer only fills the next buffer in advance and displays
 // the current beat. Volume/mute change even within the current bar. Other pattern edits enter
 // at the next unscheduled bar. Structural edits and tempo changes stop the transport first.
-export function playBand({ read, startId, loop, practice, countIn, volume, sink = "", position, done, failed }) {
+export function playBand({ read, startId, startBar = 0, loop, practice, countIn, volume, sink = "", position, done, failed }) {
   const initial = read();
   let section = initial.parts.findIndex((part) => part.id === startId);
   if (section < 0) throw new RangeError("Parte de ensayo");
   const span = loop ? practiceFor(initial.parts[section], initial.bpm, practice) : null;
-  let bar = span?.first ?? 0, number = 0;
+  if (!Number.isInteger(startBar) || startBar < 0 || startBar >= initial.parts[section].bars.length) throw new RangeError("Compás de ensayo");
+  let bar = span?.first ?? startBar, number = 0;
   const session = globalThis.navigator?.audioSession;
   const previous = session?.type;
   const context = new AudioContext();
-  const master = context.createGain();
-  master.gain.value = volume;
-  master.connect(context.destination);
+  const { input: master, volume: setVolume } = monitor(context, volume);
   let closed = false, timer, start, nextAt, lastBeat;
   // The A/B sheet has its own transport. Watch the route for that player as well, even
   // when the main controls underneath the sheet are not playing anything.
@@ -271,7 +271,7 @@ export function playBand({ read, startId, loop, practice, countIn, volume, sink 
   begin();
   return {
     close,
-    volume: (level) => master.gain.setTargetAtTime(level, context.currentTime, 0.015),
+    volume: setVolume,
     mix() {
       for (const queued of pending) {
         const part = read().parts[queued.section];

@@ -1,8 +1,29 @@
 # Tocar con el Cancionero
 
-En **Casa → Tools → Cancionero**, abre una canción y elige **Ensayo** para montar una base por partes. **Ritmo** sigue disponible en **Acordes** para probar un bucle corto.
+Abre una canción en **Casa → Tools → Cancionero**. En una sola hoja puedes leer, corregir la letra, colocar acordes y ensayar. En el iPad, los controles de acompañamiento quedan a la derecha. En el móvil aparecen debajo del atril.
+
+## Ensayar con la hoja
+
+1. Elige **Canción → Tocar** para tocar de principio a fin. La franja roja muestra el acorde actual y el siguiente. El atril marca el renglón y el acorde que toca. El ensayo es privado. Las personas que siguen el QR permanecen en su sitio.
+2. Toca la letra para situarte en esa línea. Se activa **Desde aquí**. Si ya estás tocando, el acompañamiento salta a ese compás sin repetir la cuenta de entrada. El navegador recuerda dónde empezar la próxima vez.
+3. Mantén pulsada una palabra para corregir su línea. La palabra queda seleccionada y los acordes acompañan al texto. Confirma con **Listo** o deshaz la corrección con **Cancelar**. Con teclado puedes abrir la línea con Intro. **Editar** abre la estructura completa, el tono, las fotos y las demás herramientas.
+4. Toca un acorde para cambiarlo. Arrástralo por la hoja para moverlo. La marca y la lupa muestran la letra de destino. El ajuste favorece los comienzos de palabra y de sílaba y evita pisar otro acorde. Suelta fuera de la hoja o pulsa Esc para cancelar. Para añadir uno nuevo, pulsa **+ Acorde** y toca la letra en la que debe entrar.
+5. Pulsa **Ampliar atril** para tocar con la misma hoja que en directo. También puedes tocar un acorde para saltar a él. **Entera** intenta encajar la canción por columnas. Los botones **A** cambian el tamaño de letra que también usarás en directo. Desactiva **Seguir** para desplazarte a mano. Vuelve con el botón de las flechas hacia dentro o con Esc.
+
+La letra y los acordes se guardan en la canción. La hoja y el arreglo tienen botones de deshacer independientes. Si mantienes la estructura importada, las correcciones pasan a las partes cuyos compases siguen coincidiendo con la hoja. Cambiar el número de compases detiene la reproducción. El tempo, los instrumentos y sus volúmenes se conservan.
+
+Cuando una parte tiene compases propios, la posición de la línea puede ser aproximada. **Usar acordes de la hoja** sustituye los compases de esa parte y permite deshacer el cambio. Si añadiste o quitaste secciones y quieres reconstruir todo el arreglo, usa **Opciones del arreglo → Volver a importar las partes de la hoja**.
 
 Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de piano](http://127.0.0.1:18218/#/casa/tools/canciones/e05a70000001/ensayo). La primera sesión empieza con cinco partes y trece compases a 96 BPM. Prueba **Inversiones** en bucle y después **Canción** para escuchar los cambios de instrumentación. El servidor solo escucha en este ordenador y conserva el arreglo de Taller de piano en `~/.local/share/atalaya/ensayo-preview/18218.json`. El resto de la demo se reinicia al pararla. Para probar el ejercicio inicial sin tocar tu arreglo, ejecuta `just ensayo-temporal` y usa el enlace del puerto 18220.
+
+## Escucha y mezcla en directo
+
+En **Ensayo** y al dirigir **En directo** tienes la misma barra roja sobre la hoja. El volumen de escucha va del 0 al 600 %. Sube poco a poco con **+** o arrastra el deslizador. Pulsa el porcentaje para volver al 100 % y el altavoz para silenciar o recuperar el nivel anterior. El navegador recuerda tu preferencia. La amplificación se aplica a la escucha, con un limitador de picos. El volumen físico del iPad, la mezcla guardada y el archivo WAV son independientes.
+
+- **Mezcla** abre una ventana flotante. En pantallas estrechas busca el botón de los dos deslizadores junto a **Tocar**. Muévela por su cabecera con el dedo o las flechas. Puedes seguir tocando, cambiar de línea o cerrar la ventana mientras suena el acompañamiento.
+- Toca el nombre de una pista para activarla o silenciarla. Arrastra su control para ajustar el nivel. La cabecera indica qué parte estás mezclando. Durante el ensayo los cambios se guardan con esa parte siguiendo tus preferencias de guardado.
+- En directo partes del último arreglo guardado en Atalaya. Si aún no tienes arreglo, puedes tocar con la propuesta inicial. Al cambiar el tono también se transporta el acompañamiento. El público sigue viendo la letra. Solo quien dirige controla la mezcla.
+- En directo los cambios de pistas y niveles son temporales. Si quieres que los siguientes ajustes afecten a todas las partes, marca **Aplicar cambios a toda la canción**. **Restaurar mezcla** recupera los niveles y las pistas del inicio. Al cambiar de canción o salir del directo se descartan estos retoques. Para conservar cambios, usa **Editar** y guárdalos en el ensayo.
 
 ## Montar un ensayo
 
@@ -12,7 +33,7 @@ Para probarlo en el ordenador, ejecuta `just ensayo-preview` y abre [Taller de p
 4. **Toca encima.** Elige **En bucle** para repetir la parte, **Desde aquí** para seguir hasta el final o **Canción** para empezar por la primera. La franja roja queda a la vista al desplazarte y muestra el acorde que suena, el siguiente y los pulsos del compás. Cuando hay varios acordes en un compás, la indicación cambia también entre pulsos. Puedes dividir una parte al acabar el compás que marca el reproductor. En bucle también puedes fijar la duración según los compases que has tocado. Ambas operaciones paran la reproducción y se pueden deshacer.
 5. **Mezcla.** Pulsa los nombres para añadir o silenciar batería, bajo, guitarra, cuerdas y fondo sostenido. Al lado de cada volumen hay una rejilla para cambiar los ataques y acentos. La guitarra admite rasgueo o arpegio. El volumen y el silencio cambian al instante. Los demás retoques del patrón entran en el siguiente compás que aún no se haya preparado.
 6. **Vuelve a tu ensayo.** Al tocar por primera vez, Atalaya guarda el arreglo de esa canción aunque hayas aceptado la propuesta inicial tal cual. Al editar, espera una pausa breve para guardar todos los cambios juntos. **Guardado** confirma que la edición está en Atalaya. **Guardar** permite adelantar el guardado. Para probar cambios solo en este navegador, desactiva **Guardar automáticamente en Atalaya** en **Opciones del arreglo**. Abrir la canción, escuchar propuestas A/B o tocar notas en el panel MIDI sin aceptarlas deja intacto el arreglo.
-7. **Exporta la mezcla.** **WAV** incluye toda la canción con los volúmenes de cada pista, sin cuenta de entrada, volumen de escucha ni grabación del intérprete. El arreglo es independiente de la hoja, el PDF y el QR. Si actualizas los acordes de la hoja, puedes volver a importarlos desde **Opciones del arreglo**.
+7. **Exporta la mezcla.** **WAV** incluye toda la canción con los volúmenes de cada pista, sin cuenta de entrada, volumen de escucha ni grabación del intérprete. Editar los compases del arreglo deja intactos la hoja, el PDF y el QR.
 
 ## Repetir un pasaje y ganar velocidad
 
@@ -54,7 +75,7 @@ En el iPad, [Safari](https://caniuse.com/midi) y [Chrome](https://chromium.googl
 
 ## Ensayar sin red
 
-Abre el ensayo con conexión una vez para que el navegador pueda guardar la aplicación y conserva el enlace que acaba en `/ensayo`. Si el almacenamiento está disponible, los borradores locales se pueden reabrir desde ese enlace incluso después de cerrar la pestaña. También se puede recargar el último arreglo guardado en esa misma pestaña. Esta copia contiene el arreglo y los datos mínimos para identificarlo, sin la letra ni las fotos.
+Abre el ensayo con conexión una vez para que el navegador pueda guardar la aplicación y conserva el enlace de la canción. También funciona el enlace que acaba en `/ensayo`. Si el almacenamiento está disponible, los borradores locales se pueden reabrir desde ese enlace incluso después de cerrar la pestaña. También se puede recargar el último arreglo guardado en esa misma pestaña. Esta copia contiene el arreglo y los datos mínimos para identificarlo, sin la letra ni las fotos.
 
 Sin conexión puedes modificar compases y pistas, probar el generador local, tocar y exportar el WAV. Si el navegador dispone de almacenamiento, cada edición deja un borrador local. Con el guardado automático activo, al recuperar la red se sincronizan los cambios pendientes sin cortar el sonido. Si cerraste la aplicación, vuelve a abrir el Cancionero.
 
@@ -84,9 +105,9 @@ El pulso se estima a partir de ataques, en ventanas de 10 ms. Se comparan pulsos
 
 ## Pruebas que se pueden repetir
 
-### Cambiar de vista en el móvil
+### Probar el atril y el mezclador
 
-En **Taller de piano**, con cinco secciones y una ventana de 390 × 844 píxeles, Playwright repitió tres veces el recorrido **Ensayo → Letra → Acordes → Ensayo**. La mediana al abrir **Letra** pasó de 4 063 a 40 ms en WebKit y se mantuvo en 36 ms en Chromium. El tiempo incluye localizar y pulsar la pestaña y esperar a que aparezca la vista. Es una medición local con el móvil simulado. `just probar-ensayo` comprueba también que al girar la pantalla se siga viendo todo el texto y quepan los botones de cada sección.
+`just probar-ensayo` comprueba la edición de letras y el arrastre de acordes en la misma hoja. Verifica que el mezclador en directo responde sin reiniciar el audio y que los retoques dejan el ensayo guardado intacto. Prueba el iPad en horizontal y vertical, la selección de compases desde la hoja, la vista ampliada, el guardado y las correcciones de un arreglo personalizado. En el móvil comprueba que al girar la pantalla se siga viendo todo el texto y quepan los botones de cada sección.
 
 ### Coste de repetir un compás
 

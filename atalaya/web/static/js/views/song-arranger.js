@@ -8,7 +8,7 @@ import { KINDS, TRACKS, brief, cleanName, localChoices, parseBar, proposal, resi
 import { audible, playBand } from "../songs-band.js";
 import { DRUMS, PATTERNS, division, editHit } from "../songs-rhythm.js";
 import { toast } from "../store.js";
-import { MutedMonitor } from "./song-output.js";
+import { MutedMonitor, Output } from "./song-output.js";
 import { songsApi } from "./songs.js";
 
 export const countOf = (n) => `${n} ${n === 1 ? "compás" : "compases"}`;
@@ -103,7 +103,7 @@ export function BarEditor({ part, index, length, maxBars, notation, loop, cursor
 }
 
 const labels = [...DRUMS, ...TRACKS.slice(1).map((item) => item.label)];
-export function Mixer({ part, meter, patch, generate, measuring }) {
+export function Mixer({ part, meter, patch, generate, measuring, compact = false }) {
   const [editing, edit] = useState(null);
   const replace = (list, at, value) => list.map((one, i) => i === at ? value : one);
   const track = TRACKS[editing];
@@ -123,10 +123,10 @@ export function Mixer({ part, meter, patch, generate, measuring }) {
     <p class="sg-note">Toca para alternar entre ningún ataque, suave y acento.${part.on[editing] ? "" : ` Activa ${track.label.toLowerCase()} para oír el cambio.`}</p>
   </div>`;
   return html`<section class="sa-mix card">
-    <div class="sa-heading">
+    ${!compact && html`<div class="sa-heading">
       <div class="sa-title"><h3>Instrumentos</h3><small>${part.on.filter(Boolean).length} de ${TRACKS.length} pistas · ${part.name}</small></div>
       <button type="button" class="btn small sa-generate" disabled=${measuring} onClick=${generate}><${Icon} name="sparkles" />Generar</button>
-    </div>
+    </div>`}
     ${TRACKS.map(({ key, label, rows }, i) => html`<div key=${key} class="sa-strip" data-track=${i} data-on=${String(part.on[i])}>
       <button type="button" class="sa-toggle" aria-pressed=${String(part.on[i])} aria-label=${label} onClick=${() => patch({ on: replace(part.on, i, !part.on[i]) })}>
         <${Icon} name=${part.on[i] ? "volume" : "plus"} />${label}
@@ -134,13 +134,76 @@ export function Mixer({ part, meter, patch, generate, measuring }) {
       <input type="range" min="0" max="100" value=${part.levels[i]} aria-label=${`Volumen de ${label.toLowerCase()}`} style=${{ "--fill": part.levels[i] / 100 }}
         onInput=${(e) => patch({ levels: replace(part.levels, i, +e.target.value) }, `level-${i}`)} />
       <output>${part.levels[i]}</output>
-      <button type="button" class="sa-grid-toggle" aria-label=${`Patrón de ${label.toLowerCase()}`} aria-expanded=${String(editing === i)} onClick=${() => edit(editing === i ? null : i)}>
+      ${!compact && html`<button type="button" class="sa-grid-toggle" aria-label=${`Patrón de ${label.toLowerCase()}`} aria-expanded=${String(editing === i)} onClick=${() => edit(editing === i ? null : i)}>
         <span>${[...part.rows[rows[0]]].map((_, j) => html`<i data-hit=${Math.max(...rows.map((n) => +part.rows[n][j]))} data-beat=${String(j % steps === 0)}></i>`)}</span><${Icon} name="down" />
-      </button>
+      </button>`}
     </div>${editing === i && pattern}`)}
     ${!harmonic && html`<p class="sg-warn">Esta parte no tiene acordes. Añade alguno para oír bajo, guitarra, cuerdas o fondo.</p>`}
-    <p class="sg-note">Toca el nombre para añadir o silenciar una pista y el patrón para editarla.</p>
+    ${!compact && html`<p class="sg-note">Toca el nombre para añadir o silenciar una pista y el patrón para editarla.</p>`}
   </section>`;
+}
+
+// A non-modal mixer leaves the transport and the sheet usable. Its position is
+// clamped again when rotating the iPad or changing the size of the stage.
+export function FloatingMixer({ part, meter, patch, trigger, dismiss, reset, band }) {
+  const box = useRef(null), grip = useRef(null);
+  const [all, setAll] = useState(false);
+  const place = (x, y) => {
+    const el = box.current;
+    el.style.left = `${Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, x))}px`;
+    el.style.top = `${Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, y))}px`;
+  };
+  useLayoutEffect(() => {
+    const start = trigger.current.closest(".sa-transport").getBoundingClientRect();
+    place(innerWidth - box.current.offsetWidth - 18, start.bottom + 10);
+    const fit = () => place(box.current.offsetLeft, box.current.offsetTop);
+    const watch = new ResizeObserver(fit);
+    watch.observe(box.current);
+    const close = (e) => {
+      if (e.key !== "Escape" || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+      trigger.current.focus({ preventScroll: true });
+    };
+    addEventListener("keydown", close, true);
+    addEventListener("resize", fit);
+    return () => {
+      watch.disconnect();
+      removeEventListener("keydown", close, true);
+      removeEventListener("resize", fit);
+    };
+  }, []);
+  const grab = (event) => {
+    if (event.button || !event.isPrimary) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    grip.current = { x: event.clientX - box.current.offsetLeft, y: event.clientY - box.current.offsetTop };
+  };
+  const move = (event) => {
+    if (grip.current && event.currentTarget.hasPointerCapture(event.pointerId)) place(event.clientX - grip.current.x, event.clientY - grip.current.y);
+  };
+  return html`<aside class="sa-floating" ref=${box} aria-label="Mezclador de instrumentos">
+    <div class="sa-grab">
+      <button type="button" aria-label="Mover mezclador" onPointerDown=${grab} onPointerMove=${move}
+        onLostPointerCapture=${() => { grip.current = null; }}
+        onKeyDown=${(e) => {
+          const by = { ArrowRight: [24, 0], ArrowLeft: [-24, 0], ArrowDown: [0, 24], ArrowUp: [0, -24] }[e.key];
+          if (!by) return;
+          e.preventDefault();
+          e.stopPropagation();
+          place(box.current.offsetLeft + by[0], box.current.offsetTop + by[1]);
+        }}><${Icon} name="grip" /><span>Mezcla · ${part.name}</span></button>
+      <button type="button" class="round" aria-label="Cerrar mezclador" onClick=${dismiss}><${Icon} name="x" /></button>
+    </div>
+    ${reset && html`<label class="sr-check"><input type="checkbox" checked=${all} onChange=${(e) => setAll(e.target.checked)} />Aplicar cambios a toda la canción</label>`}
+    <${Mixer} part=${part} meter=${meter} patch=${(edits, stroke) => patch(edits, stroke, all)} compact />
+    ${reset ? html`<div class="sa-mix-foot">
+      <label class="sr-check"><input type="checkbox" checked=${band.countIn} disabled=${band.playing} onChange=${(e) => band.config({countIn: e.target.checked})} />Entrada</label>
+      <button class="btn small" type="button" onClick=${reset}>Restaurar mezcla</button>
+    </div><${Output} output=${band.output} disabled=${band.playing} />
+    <p class="sg-note">Al cambiar de canción vuelve la mezcla del ensayo.</p>` :
+    html`<p class="sg-note">Estos niveles se guardan en la parte que está sonando.</p>`}
+  </aside>`;
 }
 
 export function Generator({ id, plan, part, ai, canDuplicate, volume, changeVolume, sink, warning, accept, close }) {

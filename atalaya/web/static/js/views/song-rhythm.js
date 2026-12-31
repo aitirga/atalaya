@@ -6,8 +6,9 @@ import { Portal, Sheet } from "../sheet.js";
 import { MIC_PROBLEMS, useSongMic } from "../songs-listen.js";
 import { MIN_BPM, MAX_BPM, tapTempo } from "../songs-pulse.js";
 import { PATTERNS, DRUMS, division, editHit, exportRhythm, playRhythm } from "../songs-rhythm.js";
+import { validVolume } from "../songs-volume.js";
 import { readPref, writePref } from "../store.js";
-import { MutedMonitor, Output, useSongOutput } from "./song-output.js";
+import { Monitor, MutedMonitor, Output, useSongOutput } from "./song-output.js";
 
 export function rhythmSettings(key) {
   try {
@@ -15,7 +16,7 @@ export function rhythmSettings(key) {
     const base = PATTERNS.find((one) => one.name === pattern.name);
     if (base && Array.isArray(pattern.rows) && pattern.rows.length === DRUMS.length &&
         pattern.rows.every((row) => typeof row === "string" && row.length === base.rows[0].length && /^[012]+$/.test(row)) &&
-        Number.isInteger(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM && Number.isFinite(volume) && volume >= 0 && volume <= 1) {
+        Number.isInteger(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM && validVolume(volume)) {
       return { pattern: { ...base, rows: pattern.rows }, bpm, volume, countIn: !!countIn };
     }
   } catch {
@@ -118,7 +119,7 @@ function Controls({ ear, config, update, playing, player, toggle, error, output 
     </div>
     <${Grid} pattern=${pattern} playing=${playing} player=${player} update=${update} />
     <p class="sg-note">${pattern.meter === "6/8" ? "Dos pulsos de tres corcheas. " : ""}Toca una casilla para alternar silencio, golpe y acento. Toca el estilo para restaurarlo.</p>
-    <label class="sr-volume">Volumen<input type="range" min="0" max="100" value=${Math.round(volume * 100)} onInput=${(e) => update({ volume: +e.target.value / 100 })} /></label>
+    <${Monitor} label="Volumen del ritmo" volume=${volume} change=${(volume) => update({ volume })} />
     <${MutedMonitor} volume=${volume} change=${(volume) => update({ volume })} />
     <label class="sr-check"><input type="checkbox" checked=${countIn} disabled=${playing} onChange=${(e) => update({ countIn: e.target.checked })} /> Un compás de entrada</label>
     <button type="button" class="sg-primary" disabled=${measuring || empty} onClick=${toggle}><${Icon} name=${playing ? "stop" : "play"} />${playing ? "Parar base" : "Tocar en bucle"}</button>
@@ -165,6 +166,7 @@ export function Rhythm({ id, ear, compact = false }) {
     setError("");
     const failed = () => { stop(); setError("No se pudo iniciar el audio. Comprueba la salida de sonido."); };
     try {
+      output.claim();
       player.current = playRhythm({ ...config, sink: output.sink }, failed);
       ear?.backing(true);
       setPlaying(true);

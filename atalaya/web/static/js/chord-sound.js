@@ -2,6 +2,7 @@
 // beside it. If they cannot be had, it is made here with a few sines for each note.
 
 import { notesOf } from "../songbook/model.js";
+import { monitor } from "./songs-volume.js";
 
 const LETTERS = ["C", "Ds", "Fs", "A"];
 const RECORDED = [2, 3, 4, 5].flatMap((octave) => LETTERS.map((letter, i) => [12 * (octave + 1) + 3 * i, `${letter}${octave}`])); // MIDI, file
@@ -11,6 +12,12 @@ const LASTS = 3.4;
 
 let context = null;
 let out = null;
+let level = 1;
+let speaker = null;
+export function setPianoLevel(volume) {
+  level = volume;
+  speaker?.volume(volume);
+}
 let sounding = null; // what the last chord comes out of
 let recorded = null; // MIDI -> its sound, on its way or here
 let turn = 0;
@@ -42,7 +49,8 @@ function open() {
     limit.ratio.value = 6;
     out = context.createGain();
     out.gain.value = 1.5;
-    out.connect(limit).connect(context.destination);
+    speaker = monitor(context, level);
+    out.connect(limit).connect(speaker.input);
   }
   if (context.state !== "running") context.resume().catch(() => {}); // after a call, or another app's sound
   return true;
