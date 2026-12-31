@@ -13,31 +13,48 @@ export function useSongOutput(onLost) {
   const [sink, setSink] = useState(() => capable && readPref(KEY) || "");
   const [options, setOptions] = useState([]);
   const [problem, setProblem] = useState("");
+  const [disconnected, disconnect] = useState(false);
   const lost = useRef(onLost);
+  const scan = useRef(0);
   lost.current = onLost;
   const select = (id) => {
     const value = id === "default" ? "" : id;
+    if (value !== sink) scan.current++;
+    disconnect(false);
     setProblem("");
     setSink(value);
     writePref(KEY, value || null);
   };
   const refresh = async (changed = false) => {
+    const request = ++scan.current;
     try {
-      const current = (await devices.enumerateDevices()).filter((item) =>
+      const available = await devices.enumerateDevices();
+      const current = available.filter((item) =>
         item.kind === "audiooutput" && item.deviceId && item.deviceId !== "default" && item.label);
+      if (request !== scan.current) return;
       setOptions(current);
-      if (changed && sink && !current.some((item) => item.deviceId === sink)) {
+      setProblem("");
+      if (!sink || available.some((item) => item.kind === "audiooutput" && item.deviceId === sink)) disconnect(false);
+      else if (changed) {
+        disconnect(true);
         lost.current();
-        setProblem("La salida elegida se ha desconectado. Vuelve a conectarla o elige otra.");
-      } else setProblem("");
-    } catch { setProblem("No se pudieron consultar las salidas de audio."); }
+      }
+    } catch { if (request === scan.current) setProblem("No se pudieron consultar las salidas de audio."); }
   };
   useEffect(() => {
     if (!capable) return;
     const update = () => refresh(true);
+    const resume = () => { if (!document.hidden && sink) update(); };
     refresh();
     devices.addEventListener("devicechange", update);
-    return () => devices.removeEventListener("devicechange", update);
+    document.addEventListener("visibilitychange", resume);
+    addEventListener("pageshow", resume);
+    return () => {
+      scan.current++;
+      devices.removeEventListener("devicechange", update);
+      document.removeEventListener("visibilitychange", resume);
+      removeEventListener("pageshow", resume);
+    };
   }, [sink]);
   const pick = async () => {
     try {
@@ -45,13 +62,14 @@ export function useSongOutput(onLost) {
       select(output.deviceId);
     } catch { setProblem("No se eligió otra salida. También puedes hacerlo en el dispositivo."); }
   };
-  return { sink, options, problem, select, refresh, pick };
+  const warning = disconnected && "La salida elegida se ha desconectado. Vuelve a conectarla o elige otra en Salida de audio.";
+  return { sink, options, problem, warning, select, refresh, pick };
 }
 
 export function Output({ output, disabled }) {
   const { sink, options, problem, select, refresh, pick } = output;
   const selected = options.find((item) => item.deviceId === sink);
-  return html`<details class="sa-output">
+  return html`<details class="sa-output" onToggle=${(event) => { if (capable && event.currentTarget.open) refresh(); }}>
     <summary><${Icon} name="speaker" />${selected?.label || (sink ? "Revisar salida" : "Salida de audio · Conectar Roland")}</summary>
     ${capable && html`<div class="sg-row">
       <select aria-label="Salida de audio" value=${sink} disabled=${disabled} onChange=${(e) => select(e.target.value)}>

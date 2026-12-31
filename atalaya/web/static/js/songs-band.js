@@ -140,11 +140,13 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
   // The A/B sheet has its own transport. Watch the route for that player as well, even
   // when the main controls underneath the sheet are not playing anything.
   const devices = sink && globalThis.navigator?.mediaDevices;
+  let scan = 0;
   const checkOutput = async () => {
+    const request = ++scan;
     try {
       const current = await devices.enumerateDevices();
-      if (!current.some((item) => item.kind === "audiooutput" && item.deviceId === sink)) fail("sink");
-    } catch { fail("sink"); }
+      if (request === scan && !current.some((item) => item.kind === "audiooutput" && item.deviceId === sink)) fail("sink");
+    } catch { if (request === scan) fail("sink"); }
   };
   const pending = [];
   let section = read().parts.findIndex((part) => part.id === startId), bar = 0, number = 0;

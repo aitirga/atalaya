@@ -32,6 +32,7 @@ function useBand(editor, rhythm) {
     setCursor(null);
   };
   const output = useSongOutput(stop);
+  useEffect(() => { if (output.warning) setError(""); }, [output.warning]);
   useEffect(() => {
     addEventListener("pagehide", stop);
     return () => { removeEventListener("pagehide", stop); stop(); };
@@ -122,7 +123,7 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
     </div>
   </section>
   ${!available && html`<p class="sg-warn">Activa alguna pista con volumen y comprueba los acordes de esta parte.</p>`}
-  ${band.error && html`<p class="sg-warn" role="alert">${band.error}</p>`}
+  ${(band.output.warning || band.error) && html`<p class="sg-warn" role="alert">${band.output.warning || band.error}</p>`}
   <div class="sa-setup card">
     <div class="sa-setup-row">
       <div class="sa-transport-main">
@@ -268,7 +269,7 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
     ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
     <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${song.sections && reset} />
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
-      volume=${band.volume} sink=${band.output.sink} close=${() => generate(false)}
+      volume=${band.volume} sink=${band.output.sink} warning=${band.output.warning} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
   </div>`;
 }
@@ -284,7 +285,23 @@ export function Rehearsal({ id, song, notation, home, modes }) {
   });
   const editor = useEdition(id, song, rhythm, notation);
   const band = useBand(editor, rhythm);
+  const [typing, setTyping] = useState(false);
   const step = (action) => { band.stop(); action(); };
+  // The number of bars must be committed as a whole (typing "12" should
+  // never shorten it to one first). A phone can leave without firing blur.
+  const finish = () => {
+    const field = document.activeElement;
+    if (field?.matches(".sa-bar-editor input")) field.blur();
+  };
+  useEffect(() => {
+    const hide = () => { if (document.hidden) finish(); };
+    document.addEventListener("visibilitychange", hide);
+    addEventListener("pagehide", finish);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      removeEventListener("pagehide", finish);
+    };
+  }, []);
   useEffect(() => {
     const key = (event) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, textarea") || document.querySelector('[role="dialog"]')) return;
@@ -294,13 +311,16 @@ export function Rehearsal({ id, song, notation, home, modes }) {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   });
-  return html`<div class="song-editor sa-rehearsal">
+  return html`<div class="song-editor sa-rehearsal"
+    onInput=${(event) => { if (event.target.matches(".sa-bar-editor input")) setTyping(true); }}
+    onBlurCapture=${() => setTyping(false)}>
     <header class="se-head">
       <a class="round" href=${home} aria-label="Volver a las canciones"><${Icon} name="back" /></a>
-      <div class="grow"><h2>${song.title || "Sin título"}</h2><small role="status">${editor.saving ? "Guardando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "No se pudo abrir" : editor.status + (editor.offline ? " · Sin conexión" : "")}</small></div>
+      <div class="grow"><h2>${song.title || "Sin título"}</h2><small role="status">${editor.saving ? "Guardando…" : typing ? "Editando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "No se pudo abrir" : editor.status + (editor.offline ? " · Sin conexión" : "")}</small></div>
       <button type="button" class="round" aria-label="Deshacer arreglo" disabled=${!editor.canUndo} onClick=${() => step(editor.undo)}><${Icon} name="undo" /></button>
       <button type="button" class="round" aria-label="Rehacer arreglo" disabled=${!editor.canRedo} onClick=${() => step(editor.redo)}><${Icon} name="redo" /></button>
-      <button type="button" class="btn small" disabled=${!editor.unsaved || editor.saving || editor.conflict} onClick=${editor.save}>Guardar</button>
+      <button type="button" class="btn small" disabled=${!(typing || editor.unsaved) || editor.saving || editor.conflict}
+        onClick=${() => { finish(); editor.save(); }}>Guardar</button>
     </header>
     <div class="se-bar">${modes || (editor.offline
       ? html`<p class="sg-note">Puedes ensayar y editar aquí. Cuando vuelva la conexión, podrás guardar en Atalaya.</p>`

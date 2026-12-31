@@ -121,7 +121,7 @@ function Controls({ ear, config, update, playing, player, toggle, error, output 
     <label class="sr-volume">Volumen<input type="range" min="0" max="100" value=${Math.round(volume * 100)} onInput=${(e) => update({ volume: +e.target.value / 100 })} /></label>
     <label class="sr-check"><input type="checkbox" checked=${countIn} disabled=${playing} onChange=${(e) => update({ countIn: e.target.checked })} /> Un compás de entrada</label>
     <button type="button" class="sg-primary" disabled=${measuring || empty} onClick=${toggle}><${Icon} name=${playing ? "stop" : "play"} />${playing ? "Parar base" : "Tocar en bucle"}</button>
-    ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
+    ${(output.warning || error) && html`<p class="sg-warn" role="alert">${output.warning || error}</p>`}
     <div class="sr-pair">
       <select aria-label="Compases a exportar" value=${bars} onChange=${(e) => setBars(+e.target.value)}>
         ${[1, 8, 32, 64].map((n) => html`<option value=${n}>${n} ${n === 1 ? "compás" : "compases"}</option>`)}

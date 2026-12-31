@@ -645,6 +645,41 @@ async def test_lost_save_reply_does_not_create_a_conflict_or_erase_another_tab(h
             await browser.close()
 
 
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+async def test_edit_before_blur_can_save_and_survives_leaving_the_page(house, engine):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(service_workers="block")
+        page.set_default_timeout(7000)
+        try:
+            await page.goto(house.url + "/ensayo")
+            save = page.get_by_role("button", name="Guardar", exact=True)
+            status = page.locator(".sa-rehearsal .se-head small")
+            await save.click()
+            await expect(status).to_have_text("Guardado")
+            field = page.get_by_label("Acordes del compás 1", exact=True)
+            await field.fill("C/E")
+            await expect(status).to_have_text("Editando…")
+            await expect(save).to_be_enabled()
+            await save.click()
+            await expect(status).to_have_text("Guardado")
+            assert house.store.rehearsal(house.song["id"])["arrangement"]["parts"][0]["bars"] == [["C/E"]]
+            await field.fill("C7")
+            await field.press("Escape")
+            await expect(save).to_be_disabled()
+            await expect(field).to_have_value("C/E")
+            await page.get_by_label("Compases de la parte").fill("12")
+            await page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+            await expect(page.locator(".sa-bars label")).to_have_count(12)
+            await page.get_by_label("Nombre de la parte").fill("Pasaje")
+            await page.reload()
+            await expect(page.get_by_label("Nombre de la parte")).to_have_value("Pasaje")
+            await expect(page.get_by_label("Compases de la parte")).to_have_value("12")
+            assert house.store.rehearsal(house.song["id"])["rev"] == 2
+        finally:
+            await browser.close()
+
+
 async def test_roland_selection_is_explicit_remembered_and_stops_on_disconnect(house):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
@@ -668,20 +703,34 @@ async def test_roland_selection_is_explicit_remembered_and_stops_on_disconnect(h
             await page.get_by_role("button", name="Tocar", exact=True).click()
             await expect(page.locator(".sa-beats [data-active=true]")).to_have_count(1)
             assert await page.evaluate("routes") == ["test-piano"]
+            # A slow scan when the device vanished must not win over a newer scan after reconnecting.
+            await page.evaluate("""async () => {
+                const pending = [], devices = navigator.mediaDevices;
+                devices.enumerateDevices = () => new Promise(resolve => pending.push(resolve));
+                devices.dispatchEvent(new Event('devicechange'));
+                delete devices.enumerateDevices;
+                devices.dispatchEvent(new Event('devicechange'));
+                for (const resolve of pending) resolve([]);
+            }""")
+            await expect(page.get_by_role("button", name="Parar", exact=True)).to_be_visible()
+            await expect(page.get_by_role("alert")).to_have_count(0)
             await page.evaluate("ports=[]; navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
             await expect(page.get_by_role("button", name="Tocar", exact=True)).to_be_visible()
+            await expect(page.get_by_role("alert")).to_contain_text("desconectado")
             await expect_closed(page, 1)
             await page.evaluate(
                 """ports=[{deviceId:"test-piano",kind:"audiooutput",label:"GO:PIANO Audio"}];
-                navigator.mediaDevices.dispatchEvent(new Event('devicechange'))"""
+                window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}))"""
             )
             await expect(page.locator(".sa-output summary")).to_contain_text("GO:PIANO Audio")
+            await expect(page.get_by_role("alert")).to_have_count(0)
             await page.get_by_role("button", name="Generar", exact=True).click()
             await page.get_by_role("button", name="Generar con IA", exact=True).click()
             await page.get_by_role("button", name="Escuchar A", exact=True).click()
             await page.get_by_role("button", name="Parar A", exact=True).wait_for()
             await page.evaluate("ports=[]; navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
             await expect(page.get_by_role("button", name="Escuchar A", exact=True)).to_be_visible()
+            await expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text("desconectado")
             await expect_closed(page, 2)
         finally:
             await browser.close()

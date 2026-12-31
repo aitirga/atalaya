@@ -35,7 +35,7 @@ function Field({ value, label, commit, max, numeric = false, disabled = false, p
   const [draft, setDraft] = useState(null);
   const cancel = useRef(false);
   return html`<input aria-label=${label} value=${draft ?? value} maxlength=${max} disabled=${disabled}
-    placeholder=${placeholder} inputmode=${numeric ? "numeric" : "text"} autocomplete="off" spellcheck="false"
+    placeholder=${placeholder} inputmode=${numeric ? "numeric" : "text"} autocomplete="off" autocorrect="off" spellcheck=${false}
     onInput=${(e) => setDraft(e.target.value)}
     onKeyDown=${(e) => {
       if (e.key === "Escape") cancel.current = true;
@@ -141,7 +141,7 @@ export function Mixer({ part, meter, patch, generate, measuring }) {
   </section>`;
 }
 
-export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, accept, close }) {
+export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, warning, accept, close }) {
   const [mode, setMode] = useState(ai ? "ai" : "local");
   const [style, setStyle] = useState("");
   const [energy, setEnergy] = useState(1);
@@ -167,6 +167,7 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
   }, [comparing]);
   const steps = division(plan);
   const player = useRef(null);
+  const [audioError, setAudioError] = useState("");
   const stop = () => {
     player.current?.close();
     player.current = null;
@@ -176,7 +177,8 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
     addEventListener("pagehide", stop);
     return () => { removeEventListener("pagehide", stop); stop(); };
   }, []);
-  const clear = () => { stop(); setChoices([]); setError(""); };
+  useEffect(() => { if (warning) { stop(); setAudioError(""); } }, [warning]);
+  const clear = () => { stop(); setChoices([]); setError(""); setAudioError(""); };
   const generate = async () => {
     clear();
     setBusy(true);
@@ -191,7 +193,8 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
   const listen = (take, i) => {
     stop();
     if (playing === i) return;
-    const failed = () => { stop(); setError("No se pudo iniciar el audio. Comprueba la salida elegida."); };
+    setAudioError("");
+    const failed = () => { stop(); setAudioError("No se pudo iniciar el audio. Comprueba la salida elegida."); };
     try {
       const preview = { ...plan, parts: [take] };
       player.current = playBand({ read: () => preview, startId: take.id, countIn: false, loop: true, volume, sink, position: () => {}, done: stop, failed });
@@ -224,6 +227,7 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
       </div>
       <p class="sg-note">En color, los cambios entre las dos mezclas. Aplicar solo modifica las pistas elegidas.</p>`}
       ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
+      ${comparing && (warning || audioError) && html`<p class="sg-warn" role="alert">${warning || audioError}</p>`}
       ${choices.map((take, i) => {
         const name = i ? "B" : "A", other = choices[1 - i];
         return html`<div class="sa-take" data-take=${name} data-playing=${String(playing === i)}>

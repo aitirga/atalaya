@@ -199,7 +199,7 @@ export function useEdition(id, song, rhythm, notation) {
     take(doc[from].pop());
   };
   const save = async () => {
-    if (doc.saving || doc.conflict) return;
+    if (!doc.unsaved || doc.saving || doc.conflict) return;
     const sent = doc.plan, before = doc.stored;
     doc.saving = true;
     doc.error = "";
