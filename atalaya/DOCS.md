@@ -1496,8 +1496,14 @@ print or to follow on a phone.
   The local generator works in the demo. When enabled in the house, the assistant also accepts
   a style description. Only timing, layer choices, section type and that description go to it.
   The browser synthesizes drums, bass, guitar, strings and a sustained pad over your chords.
-  Preview before applying, save the arrangement separately from the shared book, or export
-  the mix as a WAV. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
+  Compare the two takes, save the arrangement separately from the shared book, or export
+  the mix as a WAV. Reopen an edited draft offline using the same rehearsal link after the
+  browser has cached the app. Atalaya checks for conflicting saves when the connection returns.
+- **Piano MIDI**. On a [compatible browser](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess),
+  open this panel in «Ensayo» to choose an input. Release each chord to add a bar to a draft
+  variation, or mark the beat to set the tempo and optionally copy your accents to the hi-hat.
+  The input is local, independent of the selected speaker and active only while the panel is visible.
+  Run `just ensayo-preview` for a local exercise. See the [practice guide and measurements](../docs/cancionero-ritmo.md).
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
