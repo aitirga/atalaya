@@ -177,14 +177,14 @@ test("all meters export exactly the monitored mix in order, even with repeated b
 });
 
 function fakeAudio(t, route = async () => {}) {
-  const audio = { currentTime: 0, closed: 0, scheduled: [], levels: [] };
+  const audio = { currentTime: 0, closed: 0, scheduled: [], levels: [], allocations: 0 };
   globalThis.AudioContext = class {
     get currentTime() { return audio.currentTime; }
     resume() { return Promise.resolve(); }
     setSinkId(id) { return route(id); }
     close() { audio.closed++; return Promise.resolve(); }
     createGain() { return { gain: { setTargetAtTime: (level) => audio.levels.push(level) }, connect() {} }; }
-    createBuffer() { return { copyToChannel() {} }; }
+    createBuffer() { audio.allocations++; return { copyToChannel() {} }; }
     createBufferSource() { return { connect() {}, start(at) { audio.scheduled.push(at); } }; }
   };
   t.mock.method(globalThis, "setInterval", (tick) => { audio.tick = tick; return 0; });
@@ -253,6 +253,55 @@ test("the stand follows the sounding chord between beats, including after a live
   audio.currentTime = 1.9;
   audio.tick();
   assert.deepEqual(cursor.queued, ["A"]);
+  player.close();
+});
+
+test("a loop reuses its audio after volume and mute edits, but honours changes to the notes and instruments", async (t) => {
+  const plan = band();
+  plan.bpm = 120;
+  const part = plan.parts[0];
+  part.bars = [["C"]];
+  const audio = fakeAudio(t);
+  const player = playBand({ read: () => plan, startId: part.id, loop: true, volume: 1,
+    position: () => {}, done: assert.fail, failed: assert.fail });
+  await new Promise(setImmediate);
+  const next = (allocations) => {
+    audio.currentTime += 2;
+    audio.tick();
+    assert.equal(audio.allocations, allocations);
+  };
+  assert.equal(audio.allocations, 5);
+  part.levels[1] = 15;
+  part.on[0] = false;
+  player.mix();
+  next(5);
+  part.guitar = "pick";
+  next(10);
+  part.rows[4] = "20202202";
+  next(15);
+  part.bars[0] = ["C/E"];
+  next(20);
+  part.bars[0] = ["C"];
+  next(20);
+  assert.equal(audio.scheduled.length, 30); // New one-shot nodes each time.
+  player.close();
+});
+
+test("the playback cache evicts the least recently used bars when the sample budget is full", async (t) => {
+  const plan = band();
+  plan.bpm = 45; // 2,560,000 bytes per 4/4 bar. Four fit in 10 MiB.
+  const part = plan.parts[0];
+  part.bars = ["A", "B", "C", "D", "A", "E", "B", "A"].map((name) => [name]);
+  const audio = fakeAudio(t);
+  const player = playBand({ read: () => plan, startId: part.id, volume: 1,
+    position: () => {}, done: assert.fail, failed: assert.fail });
+  await new Promise(setImmediate);
+  const expected = [5, 10, 15, 20, 20, 25, 30, 30];
+  for (let i = 1; i < expected.length; i++) {
+    audio.currentTime = i * 240 / 45;
+    audio.tick();
+    assert.equal(audio.allocations, expected[i]);
+  }
   player.close();
 });
 

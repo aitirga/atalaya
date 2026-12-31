@@ -90,6 +90,7 @@ export function renderStems(plan, part, bar) {
 
 // Leave room for simultaneous accents at full channel levels, in both playback and WAV.
 const HEADROOM = 0.68;
+const BUFFER_BYTES = 10 * 1024 * 1024;
 const gainOf = (part, i) => part.on[i] ? HEADROOM * part.levels[i] / 100 : 0;
 export function mixBar(stems, part) {
   const out = new Float32Array(stems[0].length);
@@ -149,20 +150,47 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
     } catch { if (request === scan) fail("sink"); }
   };
   const pending = [];
+  // AudioBuffers are immutable here. Reuse them within this playback only,
+  // never their one-shot source nodes or their live volume controls.
+  const cache = new Map();
+  let bytes = 0;
+  const buffer = (samples) => {
+    const audio = context.createBuffer(1, samples.length, RATE);
+    audio.copyToChannel(samples, 0);
+    return audio;
+  };
+  const sounds = (plan, part, index) => {
+    const key = JSON.stringify([plan.meter, plan.bpm, part.rows, part.guitar, part.bars[index]]);
+    let entry = cache.get(key);
+    if (entry) cache.delete(key);
+    else {
+      const stems = renderStems(plan, part, index);
+      const size = stems.reduce((sum, stem) => sum + stem.byteLength, 0);
+      while (cache.size && bytes + size > BUFFER_BYTES) {
+        const oldest = cache.keys().next().value;
+        bytes -= cache.get(oldest).size;
+        cache.delete(oldest);
+      }
+      entry = { buffers: stems.map(buffer), seconds: stems[0].length / RATE, size };
+      bytes += size;
+    }
+    cache.set(key, entry);
+    return entry;
+  };
   let section = read().parts.findIndex((part) => part.id === startId), bar = 0, number = 0;
   const close = () => {
     if (closed) return;
     closed = true;
     clearInterval(timer);
+    cache.clear();
     if (devices) devices.removeEventListener?.("devicechange", checkOutput);
     retirePlayback(context, master);
     if (previous === "auto" && session.type === "playback") session.type = previous;
   };
   const fail = (reason) => { if (!closed) { close(); failed(reason); } };
-  const source = (samples, level, when) => {
+  const source = (audio, level, when) => {
     const node = context.createBufferSource(), gain = context.createGain();
-    node.buffer = context.createBuffer(1, samples.length, RATE);
-    node.buffer.copyToChannel(samples, 0);
+    node.buffer = audio;
     gain.gain.value = level;
     node.connect(gain);
     gain.connect(master);
@@ -173,11 +201,10 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
   const queue = () => {
     const plan = read();
     const part = plan.parts[section];
-    const stems = renderStems(plan, part, bar);
-    const seconds = stems[0].length / RATE;
+    const { buffers, seconds } = sounds(plan, part, bar);
     // A heavily throttled tab may have missed a bar. Resume in order instead of stacking old bars.
     nextAt = Math.max(nextAt, context.currentTime + 0.005);
-    const gains = stems.map((stem, i) => source(stem, gainOf(part, i), nextAt));
+    const gains = buffers.map((audio, i) => source(audio, gainOf(part, i), nextAt));
     // Keep the harmony we actually scheduled, even if a bar is edited while sounding.
     pending.push({ at: nextAt, seconds, section, bar, number, gains, chords: part.bars[bar] });
     nextAt += seconds;
@@ -224,7 +251,7 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
       start = context.currentTime + 0.06;
       nextAt = start;
       if (count) {
-        source(count, 0.85, start);
+        source(buffer(count), 0.85, start);
         nextAt += count.length / RATE;
       }
       queue();
