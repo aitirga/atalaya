@@ -53,8 +53,7 @@
 .sa-desk input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 6px var(--accent); }
 .sa-desk input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--surface-solid), 0 0 0 6px var(--accent); }
 
-/* The transport stays under whatever is fixed at the top: the navigation on a desk, the panel switch
-   on a phone. A window with no height to spare (a phone on its side, Android's keyboard) lets it go. */
+/* On phones Casa's switch scrolls away. On larger screens the dock stays at the top. */
 .sa-transport { display: block; width: 100%; z-index: 10; }
 @media (min-height: 480px) { .sa-transport { position: sticky; top: 84px; } }
 .sa-desk .sa-now {
@@ -65,9 +64,8 @@
 .sa-chord small { display: flex; gap: 4px; color: #ffedea; font: 620 14px/1.3 var(--font); }
 .sa-chord small b { overflow: hidden; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .sa-chord small i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
-.sa-chord-line { display: flex; align-items: baseline; gap: 0 14px; min-width: 0; }
-.sa-chord-line > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sa-chord strong { flex: 0 1 auto; max-width: 68%; font: 700 clamp(28px, 3.4vw, 36px)/1.2 var(--display); letter-spacing: -0.026em; }
+.sa-chord-line { display: flex; align-items: baseline; gap: 0 16px; min-width: 0; overflow-wrap: anywhere; }
+.sa-chord strong { max-width: 60%; font: 700 clamp(28px, 3.4vw, 36px)/1.2 var(--display); letter-spacing: -0.026em; }
 .sa-chord-line > span { flex: 1 1 0; color: #ffedea; font-size: 13.5px; font-weight: 540; }
 .sa-chord-line > span b { color: #fff; font: 660 20px/1.2 var(--display); letter-spacing: -0.015em; }
 /* A line of beats, wide enough to follow from the piano. */
@@ -163,11 +161,21 @@
 .sa-count button { flex: none; width: 44px; padding: 0; border: 0; border-radius: 11px; background: transparent; color: var(--text); font-size: 21px; }
 .sa-count button:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .sa-bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.sa-bars label { position: relative; min-width: 0; }
-.sa-bars label span { position: absolute; top: 5px; left: 9px; color: var(--text-2); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.sa-bars label input:not([type]) { width: 100%; min-height: 54px; padding: 19px 5px 6px; font-size: 17px; font-weight: 660; text-align: center; text-overflow: ellipsis; }
-.sa-bars label[data-playing="true"] input:not([type]) { border-color: var(--play); background: color-mix(in srgb, var(--play) 13%, transparent); box-shadow: inset 0 0 0 1px var(--play); }
-.sa-bars label[data-playing="true"] span { color: var(--play); }
+.sa-bars label { position: relative; display: flex; min-width: 0; }
+.sa-bars label[data-size="wide"] { grid-column: span 2; }
+.sa-bars label[data-size="full"] { grid-column: 1 / -1; }
+.sa-bars label > span:first-child { position: absolute; z-index: 1; pointer-events: none; top: 5px; left: 9px; color: var(--text-2); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+/* The editable input fills the cell. At rest wrap between chords and mark the one being played. */
+.sa-bars label input:not([type]), .sa-voicing { width: 100%; min-height: 54px; padding: 19px 5px 6px; font: 660 17px/1.3 var(--font); text-align: center; }
+.sa-bars label input:not([type]) { position: absolute; inset: 0; height: 100%; }
+.sa-bars label input:not(:focus) { color: transparent; }
+.sa-bars label input:not(:focus)::placeholder { color: transparent; }
+.sa-voicing { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; pointer-events: none; }
+.sa-voicing b { font-weight: inherit; overflow-wrap: anywhere; }
+.sa-bars input:focus + .sa-voicing { visibility: hidden; }
+.sa-bars label[data-playing="true"] input:not([type]) { border-color: var(--play); background: color-mix(in srgb, var(--play) 10%, transparent); box-shadow: inset 0 0 0 1px var(--play); }
+.sa-bars label[data-playing="true"] > span:first-child, .sa-voicing b[data-current="true"] { color: var(--play); }
+.sa-voicing b[data-current="true"]:not(:only-child) { text-decoration: underline 2px; text-underline-offset: 3px; }
 
 .sa-desk .sa-mix { gap: 6px; }
 .sa-mix > .sa-heading { margin-bottom: 4px; }
@@ -200,6 +208,7 @@
 .sa-steps .sr-grid button { height: 42px; }
 .sa-steps .sr-grid button[data-hit="0"] { background: var(--surface-solid); }
 
+.sa-generator:focus { outline: none; }
 .sa-generator textarea { width: 100%; resize: vertical; }
 .sa-generator .btn.quiet { justify-content: center; }
 /* The hits both takes share stay grey. The ones that differ carry the colour of their take. */
@@ -212,6 +221,7 @@
 .sa-take-row { gap: 4px; min-height: 28px; }
 .sa-take-row span { flex: 0 0 68px; color: var(--text-2); font-size: 13px; font-weight: 560; line-height: 1.2; }
 .sa-take-row small { display: block; font-size: 11.5px; font-weight: 500; }
+.sa-take-row small[data-differs="true"] { font-weight: 700; color: var(--text); }
 .sa-take-row i[data-hit="1"] { height: 13px; background: color-mix(in srgb, var(--text-3) 60%, var(--surface-solid)); }
 .sa-take-row i[data-hit="2"] { height: 24px; background: var(--text-2); }
 .sa-take-row i[data-differs="true"] { background: var(--tone); }
@@ -222,8 +232,11 @@
   .sa-editors { flex-direction: column; align-items: stretch; }
   .sa-editors > .card.card { flex: none; width: 100%; }
 }
-@media (max-width: 760px) { .sa-transport { top: calc(76px + env(safe-area-inset-top)); } }
-@media (max-width: 520px) { .sa-transport { top: calc(90px + env(safe-area-inset-top)); } }
+@media (max-width: 760px) {
+  .sa-transport { top: calc(8px + env(safe-area-inset-top)); }
+  .sa-desk .card :is(button, input, select, summary) { scroll-margin-block: calc(132px + env(safe-area-inset-top)) calc(96px + env(safe-area-inset-bottom)); }
+}
+@media (max-height: 479px) { .sa-desk .card :is(button, input, select, summary) { scroll-margin-top: 12px; } }
 @media (pointer: coarse) {
   .sa-desk .btn.small, .sa-transport-main .choice-pill { min-height: 44px; }
   .sa-order .round { width: 44px; height: 44px; }
@@ -238,12 +251,11 @@
   .sa-rehearsal .se-head small { display: block; font-size: 11px; line-height: 1.25; }
   .sa-desk .sa-now { gap: 8px 10px; padding: 10px 12px 11px; border-radius: 18px; }
   .sa-chord small { font-size: 13px; }
-  .sa-chord-line { gap: 0 10px; }
-  .sa-chord-line > span { font-size: 13px; }
+  .sa-chord-line { flex-direction: column; }
+  .sa-chord-line > span { flex: none; min-height: 21px; font-size: 13px; }
   .sa-chord-line > span b { font-size: 17px; }
-  .sa-now[data-dense="true"] .sa-chord-line { flex-direction: column; }
-  .sa-now[data-dense="true"] .sa-chord-line > * { flex: none; max-width: 100%; }
-  .sa-now[data-dense="true"] strong { font-size: 22px; }
+  .sa-chord strong { max-width: 100%; line-height: 34px; }
+  .sa-chord strong[data-long="true"] { font-size: 22px; }
   .sa-now .sa-play { min-width: 104px; min-height: 48px; padding: 0 14px; font-size: 15.5px; }
   .sa-beats { gap: 5px; }
   .sa-beats i { height: 6px; }
@@ -266,7 +278,6 @@
   .sa-strip .sa-grid-toggle { width: 78px; }
   .sa-strip .sa-grid-toggle .icon { width: 13px; height: 13px; }
   .sa-grid-toggle span { gap: 1px; }
-  .sa-bars[data-dense="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sa-steps { padding: 10px 8px; }
   .sa-volume { flex-basis: 100%; }
 }
@@ -280,7 +291,9 @@
   .sa-strip { gap: 5px; }
   .sa-strip .sa-toggle { width: 90px; font-size: 13px; }
   .sa-strip .sa-grid-toggle { width: 54px; }
-  .sa-bars:not([data-dense="true"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sa-bars { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sa-part-info { gap: 4px; }
+  .sa-part-info small { font-size: 11.5px; white-space: nowrap; }
 }
 
 

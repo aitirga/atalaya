@@ -176,7 +176,8 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
     // A heavily throttled tab may have missed a bar. Resume in order instead of stacking old bars.
     nextAt = Math.max(nextAt, context.currentTime + 0.005);
     const gains = stems.map((stem, i) => source(stem, gainOf(part, i), nextAt));
-    pending.push({ at: nextAt, seconds, section, bar, number, gains });
+    // Keep the harmony we actually scheduled, even if a bar is edited while sounding.
+    pending.push({ at: nextAt, seconds, section, bar, number, gains, chords: part.bars[bar] });
     nextAt += seconds;
     number++;
     if (++bar === part.bars.length) {
@@ -193,14 +194,17 @@ export function playBand({ read, startId, loop, countIn, volume, sink = "", posi
       if (!pending.length && section === read().parts.length) { close(); done(); return; }
       const now = pending[0];
       if (!now) return;
-      const count = time < now.at;
-      const elapsed = count ? Math.max(0, time - start) : time - now.at;
+      const count = !!countIn && now.number === 0 && time < now.at;
+      const elapsed = Math.max(0, time - (count ? start : now.at));
       const beats = pulses(read().meter);
       const beat = Math.min(beats - 1, Math.floor(elapsed / now.seconds * beats));
-      const key = `${now.number}/${count}/${beat}`;
+      // Three chords in four beats and four in 6/8 both change between beat markers.
+      const chord = count ? 0 : Math.floor(elapsed / now.seconds * now.chords.length);
+      const key = `${now.number}/${count}/${beat}/${chord}/${pending.length}`;
       if (key === lastBeat) return;
       lastBeat = key;
-      position({ section: now.section, bar: now.bar, number: now.number, count, beat });
+      position({ section: now.section, bar: now.bar, number: now.number, count, beat,
+        chord, chords: now.chords, queued: pending[1]?.chords });
     } catch { fail("audio"); }
   };
   const begin = async () => {

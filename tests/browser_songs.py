@@ -199,6 +199,62 @@ async def test_rehearsal_in_browser(house, tmp_path, engine, width):
             await browser.close()
 
 
+@pytest.mark.parametrize(("engine", "width"), [("chromium", 320), ("webkit", 390)])
+async def test_mobile_chord_display_and_comparison(house, engine, width):
+    async with async_playwright() as pw:
+        browser = await getattr(pw, engine).launch()
+        page = await browser.new_page(
+            viewport={"width": width, "height": 740},
+            is_mobile=True,
+            has_touch=True,
+            color_scheme="dark" if width == 320 else "light",
+            service_workers="block",
+        )
+        page.set_default_timeout(7000)
+        await page.add_init_script(STUDIO)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        try:
+            await page.goto(house.url + "/ensayo")
+            field = page.get_by_label("Acordes del compás 1", exact=True)
+            await field.fill("F#m7/C# G#m7/B Dmaj7/F# Asus4")
+            await field.press("Enter")
+            await expect(page.locator(".sa-voicing b")).to_have_count(4)
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("F#m7/C#")
+            await expect(page.locator(".sa-chord-line b")).to_have_text("G#m7/B")
+            await button("Patrón de guitarra").click()
+            await page.locator(".sa-steps .sr-grid button").first.click()
+            await page.get_by_label("Entrada de un compás").uncheck()
+            await expect(button("Tocar")).to_be_in_viewport()
+            await button("Tocar").click()
+            await expect(page.locator(".sa-voicing [data-current=true]")).to_have_text("G#m7/B")
+            await expect(page.locator(".sa-chord-line strong")).to_have_text("G#m7/B")
+            await button("Parar").click()
+            await button("Generar").click()
+            dialog = page.get_by_role("dialog", name="Generar acompañamiento")
+            await dialog.locator("textarea").fill("Guitarra y cuerdas")
+            await button("Generar con IA").click()
+            await expect(button("Escuchar A")).to_be_in_viewport()
+            await expect(button("Escuchar B")).to_be_in_viewport()
+            assert await page.evaluate(
+                """() => document.documentElement.scrollWidth <= innerWidth &&
+                    [...document.querySelectorAll('.sa-chord-line, .sa-voicing, .sa-take, .sa-steps')]
+                    .every(el => el.scrollWidth <= el.clientWidth + 1)"""
+            )
+            await button("Ajustar").click()
+            await expect(dialog.locator("textarea")).to_have_value("Guitarra y cuerdas")
+            await button("Cerrar sin cambios").click()
+            await expect(dialog).to_have_count(0)
+            assert house.store.rehearsal(house.song["id"])["rev"] == 0
+            assert not errors
+        finally:
+            await browser.close()
+
+
 async def test_offline_draft_preserves_the_other_edit_and_waits_for_a_decision(house):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()

@@ -1,5 +1,6 @@
 // Ensayo: a private arrangement and an audio transport, independent of the shared stand.
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import {
@@ -8,7 +9,7 @@ import {
 import { audible, exportBand, playBand } from "../songs-band.js";
 import { MIN_BPM, MAX_BPM } from "../songs-pulse.js";
 import { readPref, toast, writePref } from "../store.js";
-import { BarEditor, Generator, Mixer, Parts, chordText, countOf } from "./song-arranger.js";
+import { BarEditor, Generator, Mixer, Parts, countOf } from "./song-arranger.js";
 import { useEdition } from "./song-edition.js";
 import { Output, useSongOutput } from "./song-output.js";
 import { rhythmSettings, useTempoInput } from "./song-rhythm.js";
@@ -89,22 +90,26 @@ function Transport({ plan, part, index, band, tempo, notation, changeMeterTo, ma
   const { scope, playing, cursor } = band;
   const { measuring, tap, detect, help } = tempo;
   const available = scope === "song" ? plan.parts.some(audible) : scope === "part" ? audible(part) : plan.parts.slice(index).some(audible);
-  const current = plan.parts[cursor?.section ?? (scope === "song" ? 0 : index)];
+  const section = cursor?.section ?? (scope === "song" ? 0 : index);
+  const current = plan.parts[section];
   const bar = cursor?.bar ?? 0;
-  const number = cursor?.number + 1;
+  const number = (cursor?.number ?? 0) + 1;
   const first = cursor?.count;
   const beats = pulses(plan.meter);
-  const status = first ? "Entrada" : chordText(current.bars[bar], notation) || "—";
-  const next = current.bars[bar + 1] ?? (scope === "part" ? current.bars[0] : plan.parts[(cursor?.section ?? (scope === "song" ? 0 : index)) + 1]?.bars[0]);
-  // Asked of the whole plan, so the bar keeps its height from one bar to the next.
-  const dense = plan.parts.some((one) => one.bars.some((chords) => chords.length > 2));
+  const chords = cursor?.chords ?? current.bars[bar];
+  const chord = cursor?.chord ?? 0;
+  const nextBar = cursor?.queued ?? current.bars[bar + 1] ?? (scope === "part" ? current.bars[0] : plan.parts[section + 1]?.bars[0]);
+  const label = (name) => name ? showChord(name, notation) : "—";
+  const status = first ? "Entrada" : label(chords[chord]);
+  const following = chords[chord + 1] ?? nextBar?.[0];
+  const next = first ? label(chords[0]) : (following || nextBar ? label(following) : null);
   return html`<section class="sa-transport" aria-label="Reproducción de ensayo">
-    <div class="sa-now" data-dense=${String(dense)}>
+    <div class="sa-now">
       <div class="sa-chord">
         <small><b>${current.name} ·</b><i> ${bar + 1}/${current.bars.length}</i></small>
         <div class="sa-chord-line">
-          <strong>${status}</strong>
-          <span>${first ? "Prepárate" : next ? html`Después · <b>${chordText(next, notation) || "—"}</b>` : "Último compás"}</span>
+          <strong data-long=${String(status.length > 8)}>${status}</strong>
+          <span>${next ? html`Después · <b>${next}</b>` : "Final"}</span>
         </div>
       </div>
       <div class="sa-beats" aria-label=${`${beats} pulsos por compás`}>
@@ -240,7 +245,7 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
     <div class="sa-editors">
       <${Mixer} part=${part} meter=${plan.meter} patch=${patch} measuring=${tempo.measuring} generate=${() => { band.stop(); generate(true); }} />
       <${BarEditor} key=${part.id} part=${part} index=${index} length=${plan.parts.length} maxBars=${maxBars} notation=${notation}
-        playingBar=${band.cursor?.section === index && !band.cursor.count ? band.cursor.bar : -1} patch=${patch} move=${move} remove=${remove}
+        cursor=${band.cursor?.section === index && !band.cursor.count ? band.cursor : null} patch=${patch} move=${move} remove=${remove}
         canDuplicate=${canDuplicate} duplicate=${() => insert(copyPart(part))} groove=${groove} applyGroove=${applyGroove} />
     </div>
     ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}

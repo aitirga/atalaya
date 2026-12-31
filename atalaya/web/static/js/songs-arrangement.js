@@ -62,6 +62,13 @@ export function fromSheet(song, { pattern, bpm }) {
 
 export function parseBar(text) {
   if (!text.trim() || /^[-–—]$/.test(text.trim())) return [];
+  // In a bar the space normally separates chords. The single-chord parser can
+  // otherwise read "C B7" as C flat seventh or "C Mi" as C minor. Keep "Si b".
+  const words = text.trim().split(/[\s|]+/);
+  if (words.length > 1 && !words[1].startsWith("b")) {
+    const separate = words.map(readChord);
+    if (separate.every(Boolean)) return separate.length <= 4 ? separate : null;
+  }
   const chords = readChords(text);
   return chords.length && chords.length <= 4 ? chords : null;
 }

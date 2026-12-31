@@ -1,5 +1,5 @@
 // The editable part, channel strip and two alternative takes in Ensayo.
-import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
@@ -11,7 +11,6 @@ import { toast } from "../store.js";
 import { songsApi } from "./songs.js";
 
 export const countOf = (n) => `${n} ${n === 1 ? "compás" : "compases"}`;
-export const chordText = (bar, notation) => bar.map((chord) => showChord(chord, notation)).join(" ");
 
 /** One bar is as wide in every part, so the strips show the shape of the song. */
 export function Parts({ plan, total, selected, cursor, select, add, canAdd }) {
@@ -49,7 +48,7 @@ function Field({ value, label, commit, max, numeric = false, disabled = false, p
     }} />`;
 }
 
-export function BarEditor({ part, index, length, maxBars, notation, playingBar, patch, move, remove, duplicate, canDuplicate, groove, applyGroove }) {
+export function BarEditor({ part, index, length, maxBars, notation, cursor, patch, move, remove, duplicate, canDuplicate, groove, applyGroove }) {
   const [sure, setSure] = useState(false);
   const resize = (count) => {
     if (!Number.isInteger(count) || count < 1 || count > maxBars) return toast(`Elige entre 1 y ${maxBars} compases.`);
@@ -83,10 +82,18 @@ export function BarEditor({ part, index, length, maxBars, notation, playingBar, 
         <button type="button" aria-label="Añadir compás" disabled=${part.bars.length >= maxBars} onClick=${() => resize(part.bars.length + 1)}>+</button>
       </span></label>
     </div>
-    <div class="sa-bars" data-dense=${String(part.bars.some((bar) => bar.length > 2))}>
-      ${part.bars.map((bar, i) => html`<label key=${i} data-playing=${String(playingBar === i)}>
-        <span>${i + 1}</span><${Field} max=${100} label=${`Acordes del compás ${i + 1}`} placeholder="—" value=${chordText(bar, notation)} commit=${(value) => write(value, i)} />
-      </label>`)}
+    <div class="sa-bars">
+      ${part.bars.map((bar, i) => {
+        const names = bar.map((name) => showChord(name, notation));
+        const text = names.join(" ");
+        const playing = cursor?.bar === i && cursor.chords === bar;
+        return html`<label key=${i} data-playing=${String(playing)} data-size=${text.length > 17 ? "full" : text.length > 6 ? "wide" : "short"}>
+          <span>${i + 1}</span>
+          <${Field} max=${116} label=${`Acordes del compás ${i + 1}`} placeholder="—" value=${text} commit=${(value) => write(value, i)} />
+          <span class="sa-voicing" aria-hidden="true">${names.length ? names.map((name, j) =>
+            html`<b data-current=${String(playing && cursor.chord === j)}>${name}</b>`) : "—"}</span>
+        </label>`;
+      })}
     </div>
     <p class="sg-note">Hasta cuatro acordes por compás, separados con espacios. En blanco suena solo la batería. Al añadir compases se repite la secuencia.</p>
     ${groove && html`<button type="button" class="btn small" onClick=${applyGroove}><${Icon} name="pulse" />Pasar los acentos del micro al charles</button>`}
@@ -115,7 +122,7 @@ export function Mixer({ part, meter, patch, generate, measuring }) {
   </div>`;
   return html`<section class="sa-mix card">
     <div class="sa-heading">
-      <div class="sa-title"><h3>Instrumentos</h3><small>${part.on.filter(Boolean).length} de ${TRACKS.length} encendidas · ${part.name}</small></div>
+      <div class="sa-title"><h3>Instrumentos</h3><small>${part.on.filter(Boolean).length} de ${TRACKS.length} pistas · ${part.name}</small></div>
       <button type="button" class="btn small sa-generate" disabled=${measuring} onClick=${generate}><${Icon} name="sparkles" />Generar</button>
     </div>
     ${TRACKS.map(({ key, label, rows }, i) => html`<div key=${key} class="sa-strip" data-track=${i} data-on=${String(part.on[i])}>
@@ -144,6 +151,16 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(-1);
+  const body = useRef(null);
+  const comparing = choices.length > 0;
+  useLayoutEffect(() => {
+    // The form can be taller than a phone. Show both takes immediately and keep
+    // the user's settings when going back to adjust them.
+    const sheet = body.current?.closest(".panel-body");
+    if (!sheet) return;
+    sheet.scrollTop = 0;
+    body.current.focus({ preventScroll: true });
+  }, [comparing]);
   const steps = division(plan);
   const player = useRef(null);
   const stop = () => {
@@ -179,7 +196,8 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
   };
   return html`<${Portal}><${Sheet} label="Generar acompañamiento" title="Generar acompañamiento" expanded
     subtitle=${`${part.name} · ${countOf(part.bars.length)} · ${plan.meter} · ${plan.bpm} BPM`} onClose=${close}>
-    <div class="sa-generator">
+    <div class="sa-generator" ref=${body} tabindex="-1">
+      ${!comparing && html`
       ${ai ? html`<${Pills} label="Generador" disabled=${busy} value=${mode} options=${[{ value: "ai", label: "IA de Atalaya", icon: "sparkles" }, { value: "local", label: "Local" }]} onChange=${(next) => { clear(); setMode(next); }} />`
         : html`<p class="sg-note">Generador local activo. La generación por texto requiere la IA de Atalaya fuera de la demo.</p>`}
       <strong>Elige las pistas que quieres crear</strong>
@@ -195,8 +213,13 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
         <${Pills} label="Intensidad" options=${["Suave", "Media", "Alta"].map((label, value) => ({ label, value }))} value=${energy} onChange=${(n) => { clear(); setEnergy(n); }} />
         <p class="sg-note">El generador local combina acentos de tus patrones con ritmos de práctica. Funciona sin enviar datos.</p>`}
       <button type="button" class="sg-primary" disabled=${busy || !tracks.length} aria-busy=${String(busy)} onClick=${generate}><${Icon} name="sparkles" />${busy ? "Creando dos propuestas…" : mode === "ai" ? "Generar con IA" : "Generar dos propuestas"}</button>
+      `}
+      ${comparing && html`<div class="sa-heading">
+        <button type="button" class="btn small" onClick=${clear}><${Icon} name="back" />Ajustar</button>
+        <strong role="status">Compara A y B</strong>
+      </div>
+      <p class="sg-note">En color, los cambios entre las dos mezclas. Aplicar solo modifica las pistas elegidas.</p>`}
       ${error && html`<p class="sg-warn" role="alert">${error}</p>`}
-      ${choices.length > 0 && html`<p class="sg-note">Compara las dos mezclas. Solo se cambiarán las pistas elegidas cuando aceptes una propuesta. En color, lo que cambia entre A y B.</p>`}
       ${choices.map((take, i) => {
         const name = i ? "B" : "A", other = choices[1 - i];
         return html`<div class="sa-take" data-take=${name} data-playing=${String(playing === i)}>
@@ -204,7 +227,7 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
             <button type="button" class="btn small" disabled=${!audible(take)} onClick=${() => listen(take, i)}><${Icon} name=${playing === i ? "stop" : "play"} />${playing === i ? "Parar" : "Escuchar"} ${name}</button>
           </div>
           ${TRACKS.filter((track) => tracks.includes(track.key)).map((track) => track.rows.map((n) => html`<div class="sa-take-row">
-            <span>${labels[n]}${track.key === "guitar" && html`<small>${take.guitar === "pick" ? "Arpegio" : "Rasgueo"}</small>`}</span>
+            <span>${labels[n]}${track.key === "guitar" && html`<small data-differs=${String(take.guitar !== other?.guitar)}>${take.guitar === "pick" ? "Arpegio" : "Rasgueo"}</small>`}</span>
             ${[...take.rows[n]].map((hit, j) => html`<i data-hit=${hit} data-beat=${String(j % steps === 0)} data-differs=${String(!!other && hit !== other.rows[n][j])}></i>`)}
           </div>`))}
           <div class="sg-row sa-take-actions"><button type="button" class="btn small primary" onClick=${() => accept(take, "")}>Aplicar ${name}</button>

@@ -50,6 +50,9 @@ test("long imports announce overflow and never produce an unsaveable part", () =
 
 test("chord fields share the editor parser, accept silence and only four chords per bar", () => {
   assert.deepEqual(parseBar("Rem Sol7 C/E"), ["Dm", "G7", "C/E"]);
+  assert.deepEqual(parseBar("C B7"), ["C", "B7"]);
+  assert.deepEqual(parseBar("C Mi"), ["C", "E"]);
+  assert.deepEqual(parseBar("Si b"), ["Bb"]);
   assert.deepEqual(parseBar("Sib"), ["Bb"]);
   assert.deepEqual(parseBar("—"), []);
   assert.deepEqual(parseBar(" "), []);
@@ -205,6 +208,36 @@ test("transport schedules by audio time, changes gain live, advances once and st
   player.close();
   assert.equal(ended, 1);
   assert.equal(audio.closed, 1);
+});
+
+test("the stand follows the sounding chord between beats, including after a live edit", async (t) => {
+  const plan = band(PATTERNS.find((one) => one.meter === "6/8"));
+  plan.bpm = 120; // two big beats in a one-second bar
+  const part = plan.parts[0];
+  const played = ["C", "Dm", "F", "G"];
+  part.bars = [played, ["Am"]];
+  const audio = fakeAudio(t);
+  let cursor;
+  const player = playBand({ read: () => plan, startId: part.id, countIn: false, loop: true, volume: 0.4,
+    position: (p) => { cursor = p; }, done: assert.fail, failed: assert.fail });
+  await new Promise(setImmediate);
+  assert.equal(cursor.count, false);
+  assert.equal(cursor.chord, 0);
+  part.bars[0] = ["A"];
+  for (const [elapsed, beat, chord] of [[0.1, 0, 0], [0.26, 0, 1], [0.51, 1, 2], [0.76, 1, 3]]) {
+    audio.currentTime = 0.06 + elapsed;
+    audio.tick();
+    assert.deepEqual([cursor.beat, cursor.chord, cursor.chords], [beat, chord, played]);
+  }
+  assert.deepEqual(cursor.queued, ["Am"]);
+  part.bars[1] = [];
+  audio.currentTime = 1.07;
+  audio.tick();
+  assert.deepEqual(cursor.chords, ["Am"]);
+  audio.currentTime = 1.9;
+  audio.tick();
+  assert.deepEqual(cursor.queued, ["A"]);
+  player.close();
 });
 
 test("a missing selected speaker cannot play through the default output", async (t) => {
