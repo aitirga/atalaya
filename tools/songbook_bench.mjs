@@ -30,22 +30,42 @@ function sample(chord, tone, beat) {
     strikes.reduce((sum, [x, v]) => sum + x[Math.floor(k * v)], 0) * 0.35);
 }
 
-function measure(bpm, tone, noise, from, backing = false) {
+// First of eight consecutive frames within a line. Each follower hears
+// the same frames, including the introduction before a skipped passage.
+function timeToLock() {
+  let consecutive = 0, seconds = null;
+  return (error, elapsed) => {
+    consecutive = error < 4 ? consecutive + 1 : 0;
+    if (consecutive === 8 && seconds === null) seconds = +(elapsed / rate - 7 * HOP).toFixed(2);
+    return seconds;
+  };
+}
+
+function measure(bpm, tone, noise, from, backing = false, before = 0) {
   const beat = 60 / bpm;
+  const samplesPerBeat = Math.round(beat * rate);
   const pulse = new Pulse(rate);
   const drums = backing && renderBar(PATTERNS[0], bpm);
   const follower = new Follower(score);
-  let seed = 5, frames = 0, near = 0, line = 0, absolute = 0;
+  const control = before ? new Follower(score, { knobs: { ahead: Infinity } }) : null;
+  const lock = timeToLock(), normal = timeToLock();
+  let seed = 5, inputs = 0, frames = 0, near = 0, line = 0, absolute = 0, normalSec = null, lockSec = null;
   const ear = new Ear(rate, (look) => {
     const at = follower.hear(look);
-    // Compare with the last input sample in this frame, including rounding at the ends of beats.
-    const units = from * 4 + (++frames * HOP * rate - 1) / Math.round(beat * rate);
+    const usual = control?.hear(look);
+    // For a skip, follow the introduction but only measure after the jump.
+    const elapsed = ++inputs * HOP * rate - 1 - before * 4 * samplesPerBeat;
+    if (elapsed < 0) return;
+    frames++;
+    const units = from * 4 + elapsed / samplesPerBeat;
     const error = Math.abs(at.units - units);
     near += error < 4;
+    lockSec = lock(error, elapsed);
+    if (usual) normalSec = normal(Math.abs(usual.units - units), elapsed);
     line += Math.floor(units / 4) === Math.floor(at.units / 4);
     absolute += error;
   });
-  for (const chord of score.chords.slice(from)) {
+  for (const chord of [...score.chords.slice(0, before), ...score.chords.slice(from)]) {
     const raw = sample(chord.name, tone, beat);
     for (let i = 0; i < 4; i++) {
       const samples = raw.map((v, k) => {
@@ -57,7 +77,7 @@ function measure(bpm, tone, noise, from, backing = false) {
     }
   }
   return {
-    bpm, tone, noise, from, heard: backing ? "fixed" : pulse.bpm,
+    bpm, tone, noise, before, from, heard: backing ? "fixed" : pulse.bpm, normalSec, lockSec,
     nearPct: Math.round(100 * near / frames), linePct: Math.round(100 * line / frames), meanError: +(absolute / frames).toFixed(2),
   };
 }
@@ -66,5 +86,7 @@ const trials = [
   [100, 0, 0, 0], [80, 2, 0.028, 0], [130, -2, 0.045, 0],
   [95, 0, 0.02, 8], [110, 3, 0.025, 13], [71, 0, 0.03, 4],
   [100, 0, 0.01, 0, true], [110, 3, 0.025, 13, true],
+  [88, 1, 0.018, 10, false, 5], [119, -3, 0.023, 14, false, 5],
+  [103, 2, 0.015, 16, true, 6], [145, 0, 0.01, 8, true, 5],
 ];
 console.table(trials.map((trial) => measure(...trial)));

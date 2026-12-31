@@ -219,6 +219,7 @@ export const KNOBS = {
   leap: 0.00008, // from anywhere to a new part or a skipped chord
   clear: 2, // times another place has to be likelier than the one shown
   think: 1.5, // seconds, before going there
+  ahead: 0.6, // seconds of strong, continuous evidence for skipping forward
   turn: 0.55, // how likely another part has to be
   settled: 0.5, // seconds, before saying so
 };
@@ -290,7 +291,7 @@ export class Follower {
       if (start >= 0) this.waiting[t][start] = tones[t] * 0.5 * (1 - elsewhere);
     }
     this.tones.set(tones);
-    this.doubt = this.turned = 0;
+    this.ahead = this.doubt = this.turned = 0;
     this.place = units;
     this.part = Math.max(0, this.starts.findLastIndex((from) => from <= near + 1));
     this.settle();
@@ -299,6 +300,7 @@ export class Follower {
   hear({ notes, bass, loud, pitched = true, delay = 0 }) {
     if (!pitched) {
       this.quiet += HOP;
+      this.ahead = 0;
       return this.at;
     }
     this.loudest = Math.max(loud, this.loudest * 0.9985);
@@ -458,7 +460,12 @@ export class Follower {
     // Another place has to be clearly better, and for a while: what is shown does not come and go.
     const away = Math.abs(best[1] - here[1]) > wide / 2 && best[0] > here[0] * this.knobs.clear && best[0] > 0.5;
     this.doubt = away ? (this.doubt || 0) + HOP : 0;
-    const [sure, at] = this.doubt > this.knobs.think ? best : here;
+    // Let a clear entry further down the sheet catch up sooner. A single
+    // mistaken chord, an interlude or a possible repeat still needs time.
+    const clear = away && !this.quiet && best[1] > here[1] && best[0] > 0.95 && here[0] < 0.03 && waits < 0.1;
+    this.ahead = clear ? HOP + (Math.abs(best[1] - this.lastAim) <= wide / 2 ? this.ahead : 0) : 0;
+    this.lastAim = best[1];
+    const [sure, at] = this.doubt > this.knobs.think || this.ahead >= this.knobs.ahead ? best : here;
     if (sure > 0.1) this.place = at * CELL;
     // The part being sung, which is all the others are shown: it changes when the next one is likely, not at a flicker.
     const parts = this.starts.map((from, s) => sum.subarray(from, this.starts[s + 1] ?? cells).reduce((all, one) => all + one, 0));

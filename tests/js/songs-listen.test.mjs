@@ -87,12 +87,14 @@ test("the ear tells the notes of a chord, at the rate of any microphone", () => 
   }
 });
 
+const exercise = scoreOf({
+  sections: ["C Am G F", "Dm Bb F G", "Am E D G", "F Dm G7 C", "Bb Cm Eb D", "Em G A7 D"].map((names) => ({
+    kind: "verse", lines: names.split(" ").map((name) => line("", [0, name])),
+  })),
+});
+
 test("acquire a transposed entry mid-verse and recover after skipping straight to another line", () => {
-  const score = scoreOf({
-    sections: ["C Am G F", "Dm Bb F G", "Am E D G", "F Dm G7 C", "Bb Cm Eb D", "Em G A7 D"].map((names) => ({
-      kind: "verse", lines: names.split(" ").map((name) => line("", [0, name])),
-    })),
-  });
+  const score = exercise;
   const follower = new Follower(score);
   play(follower, score, { from: 52, to: 68, seconds: 9.6, tone: 3 });
   assert.ok(Math.abs(follower.at.units - 68) < 4);
@@ -105,4 +107,26 @@ test("acquire a transposed entry mid-verse and recover after skipping straight t
   other.stand(8);
   assert.equal(other.at.part, 0);
   assert.ok(Math.abs(other.at.units - 8) < 1);
+});
+
+test("a sustained forward entry catches up sooner without moving a repeat or a short interruption", () => {
+  const fast = new Follower(exercise);
+  const normal = new Follower(exercise, { knobs: { ahead: Infinity } });
+  let first = null, previous = null;
+  for (let frame = 0; frame < 80; frame++) {
+    const units = 36 + frame / 6;
+    const input = look(exercise.chords[Math.floor(units / 4)].name, 3);
+    if (Math.abs(fast.hear(input).units - units) < 4) first ??= frame;
+    if (Math.abs(normal.hear(input).units - units) < 4) previous ??= frame;
+  }
+  assert.ok(first > 0 && first < previous);
+  // Both are now following the same exercise. Moving back to the beginning
+  // must still use the usual confirmation delay, even after a silent gap.
+  fast.stand(60);
+  normal.stand(60);
+  for (let frame = 0; frame < 84; frame++) {
+    const input = look(exercise.chords[Math.floor(frame / 24)].name, 3);
+    if (frame > 20 && frame < 26) input.pitched = false;
+    assert.equal(fast.hear(input).units, normal.hear(input).units);
+  }
 });

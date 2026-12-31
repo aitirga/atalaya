@@ -61,19 +61,32 @@ El pulso se estima a partir de ataques, en ventanas de 10 ms. Se comparan pulsos
 
 ## Pruebas que se pueden repetir
 
-Ejecuta `just check-cancionero` y `just medir-atril` desde el proyecto. La segunda orden necesita FFmpeg y usa las muestras locales de piano. Cada fila es un ensayo simulado con una línea por acorde, cuatro pulsos por línea y ruido reproducible. Se muestrea la posición diez veces por segundo. `linePct` cuenta aciertos en la línea exacta, `nearPct` cuenta errores de menos de una línea y `meanError` da el error absoluto medio en unidades de la hoja. Se incluye el tiempo que tarda en ubicarse. El valor de BPM es el estimado al final de la prueba.
+Ejecuta `just check-cancionero` y `just medir-atril` desde el proyecto. La segunda orden necesita FFmpeg y usa las muestras locales de piano. Cada fila es un ensayo simulado con una línea por acorde, cuatro pulsos por línea y ruido reproducible. Se muestrea la posición diez veces por segundo. `linePct` cuenta aciertos en la línea exacta, `nearPct` cuenta errores de menos de una línea y `meanError` da el error absoluto medio en unidades de la hoja. Se incluye el tiempo que tarda en ubicarse. `heard` indica el tempo estimado al final o `fixed` si la batería marca el pulso.
 
 | Entrada en la secuencia | BPM | Transporte | Línea correcta en 0.10.205 | Con los cambios |
 | --- | ---: | ---: | ---: | ---: |
 | Inicio | 100 | 0 | 89 % | 91 % |
 | Inicio con ruido | 80 | +2 | 91 % | 91 % |
 | Inicio con más ruido | 130 | −2 | 86 % | 86 % |
-| Línea 9 | 95 | 0 | 75 % | 78 % |
+| Línea 9 | 95 | 0 | 75 % | 79 % |
 | Línea 14 | 110 | +3 | 47 % | 72 % |
-| Línea 5 | 71 | 0 | 78 % | 82 % |
+| Línea 5 | 71 | 0 | 78 % | 83 % |
 | Inicio con batería | 100 | 0 | 90 % | 90 % |
 | Línea 14 con batería | 110 | +3 | 46 % | 72 % |
 
-En los seis casos sin batería la estimación final coincidió con el tempo de entrada. En los dos últimos se fijó el tempo y se mezcló la batería digitalmente. Estas mediciones no estiman la precisión en una sala con voces, reverberación y un piano real.
+En los seis casos sin batería de esta tabla la estimación final coincidió con el tempo de entrada. En los dos últimos se fijó el tempo y se mezcló la batería digitalmente.
+
+### Recuperar la línea al saltar hacia delante
+
+Las últimas cuatro filas de `just medir-atril` empiezan con las primeras `before` líneas y continúan desde `from` (índice desde cero). La medición arranca al saltar. `lockSec` es el tiempo hasta el primero de ocho instantes consecutivos con menos de una línea de error. `normalSec` repite la medición sobre la misma señal con la confirmación rápida desactivada.
+
+| Salto en el ejercicio | BPM | Con la espera anterior | Con confirmación rápida |
+| --- | ---: | ---: | ---: |
+| De la línea 5 a la 11 | 88 | 5,16 s | 4,76 s |
+| De la línea 5 a la 15 | 119 | 3,32 s | 3,32 s |
+| De la línea 6 a la 17, con batería | 103 | 5,02 s | 4,52 s |
+| De la línea 5 a la 9, con batería | 145 | 3,12 s | 2,72 s |
+
+La comparación usa los mismos datos con y sin la confirmación rápida. El atril adelanta el cambio solo si la nueva zona se mantiene muy por delante de la anterior en probabilidad durante al menos 0,6 segundos de audio con tono. Los retrocesos mantienen la espera habitual. Estas mediciones no estiman la precisión en una sala con voces, reverberación y un piano real.
 
 Para probar el editor de principio a fin, usa `just probar-ensayo`. Si faltan los navegadores de Playwright, instálalos una vez con `uv run --with playwright playwright install chromium webkit`. Las pruebas usan una casa temporal, respuestas controladas del asistente, audio silenciado, un micro sintético, teclados MIDI y una salida de audio simulados. También comprueban la apertura sin red y los conflictos de guardado. Para comprobar el retardo Bluetooth, los permisos del sistema y la respuesta a las teclas del instrumento, hace falta conectarlo.
