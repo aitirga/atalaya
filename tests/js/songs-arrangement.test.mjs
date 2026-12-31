@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   MAX_BARS, MAX_PARTS, PART_BARS, TRACKS, barCount, brief, changeMeter, cleanName, copyPart, duration,
-  fromSheet, localChoices, newPart, parseBar, proposal, pulses, resizeBars, splitPart,
+  fromSheet, localChoices, newPart, parseBar, proposal, pulses, resizeBars, samePlan, splitPart, validPlan,
 } from "../../atalaya/web/static/js/songs-arrangement.js";
 import { audible, exportBand, mixBar, playBand, renderStems } from "../../atalaya/web/static/js/songs-band.js";
 import { grooveOf } from "../../atalaya/web/static/js/songs-pulse.js";
@@ -36,6 +36,22 @@ test("rehearsal unfolds the actual sheet, applies the capo, leaves unread and un
   assert.equal(duration(plan), 8 * 4 * 60 / 115);
   assert.equal(song.sections[0].lines[0].chords[0].name, "C");
   assert.equal(fromSheet({ sections: [] }, rhythm).plan.parts.length, 1);
+});
+
+test("offline rehearsal validates saved data and recognizes a confirmed save in server field order", () => {
+  const plan = band(), part = plan.parts[0];
+  const reordered = { parts: [{ bars: part.bars, ...part }], meter: plan.meter, bpm: plan.bpm };
+  assert.ok(validPlan(plan));
+  assert.ok(samePlan(plan, reordered));
+  assert.ok(!samePlan(plan, { ...reordered, bpm: 122 }));
+  assert.ok(!samePlan(plan, { ...reordered, parts: [{ ...part, levels: Array(5).fill(3) }] }));
+  for (const bad of [null, {}, { ...plan, bpm: 0 }, { ...plan, parts: [part, part] }, { ...plan, meter: "3/4" }]) {
+    assert.equal(validPlan(bad), false);
+  }
+  for (const bad of [{ rows: [] }, { bars: [[null]] }, { bars: Array(65).fill([]) }, { on: "false" },
+    { levels: [-1, 0, 0, 0, 0] }, { guitar: null }, { bars: [["not a chord"]] }, { name: null }]) {
+    assert.equal(validPlan({ ...plan, parts: [{ ...part, ...bad }] }), false);
+  }
 });
 
 test("long imports announce overflow and never produce an unsaveable part", () => {

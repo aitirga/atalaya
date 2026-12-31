@@ -2,6 +2,7 @@
 // One row per voice, one character per eighth, just like the small drum machine in the stand.
 import { readChord, readChords, shiftChord, unfolded } from "../songbook/model.js";
 import { PATTERNS, division } from "./songs-rhythm.js";
+import { MIN_BPM, MAX_BPM } from "./songs-pulse.js";
 
 export const MAX_PARTS = 48, MAX_BARS = 512, PART_BARS = 64;
 export const KINDS = { intro: "Intro", verse: "Estrofa", chorus: "Estribillo", bridge: "Puente", end: "Final" };
@@ -17,7 +18,37 @@ export const patternFor = (meter) => PATTERNS.find((one) => one.meter === meter)
 export const pulses = (meter) => patternFor(meter).rows[0].length / division({ meter });
 export const duration = (plan) => barCount(plan) * pulses(plan.meter) * 60 / plan.bpm;
 const id = () => Math.random().toString(36).slice(2, 12);
-export const cleanName = (name) => name.normalize("NFC").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ud800-\uffff]/g, " ").trim().replace(/\s+/g, " ").slice(0, 48);
+export const cleanName = (name) => name.normalize("NFC").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\ud800-\uffff]/g, " ").trim().replace(/\s+/g, " ").slice(0, 48).trimEnd();
+
+// Local storage can contain an old or interrupted draft. Never feed an invalid
+// tempo or an unbounded arrangement to the audio engine on an offline start.
+export function validPlan(plan) {
+  const size = patternFor(plan?.meter)?.rows[0].length;
+  if (!size || !Number.isInteger(plan.bpm) || plan.bpm < MIN_BPM || plan.bpm > MAX_BPM ||
+      !Array.isArray(plan.parts) || !plan.parts.length || plan.parts.length > MAX_PARTS) return false;
+  const ids = new Set();
+  let total = 0;
+  return plan.parts.every((part) => {
+    if (!part || typeof part.id !== "string" || !/^[a-z0-9-]{1,40}$/.test(part.id) || ids.has(part.id) ||
+        typeof part.name !== "string" || !part.name || part.name !== cleanName(part.name) ||
+        !Object.hasOwn(KINDS, part.kind) || !["strum", "pick"].includes(part.guitar) ||
+        !Array.isArray(part.bars) || !part.bars.length || part.bars.length > PART_BARS) return false;
+    ids.add(part.id);
+    total += part.bars.length;
+    return total <= MAX_BARS && part.bars.every((bar) => Array.isArray(bar) && bar.length <= 4 &&
+      bar.every((name) => typeof name === "string" && readChord(name) === name)) &&
+      Array.isArray(part.rows) && part.rows.length === 7 &&
+      part.rows.every((row) => typeof row === "string" && row.length === size && /^[012]+$/.test(row)) &&
+      Array.isArray(part.levels) && part.levels.length === TRACKS.length &&
+      part.levels.every((level) => Number.isInteger(level) && level >= 0 && level <= 100) &&
+      Array.isArray(part.on) && part.on.length === TRACKS.length && part.on.every((on) => typeof on === "boolean");
+  });
+}
+
+// A PUT may have succeeded even if its answer never arrived. Python serializes
+// the same fields in a different order from a new part built in the browser.
+const FIELDS = ["meter", "bpm", "parts", "id", "kind", "name", "bars", "rows", "guitar", "levels", "on"];
+export const samePlan = (a, b) => a === b || !!a && !!b && JSON.stringify(a, FIELDS) === JSON.stringify(b, FIELDS);
 
 export function newPart(pattern, kind = "verse", name = KINDS[kind]) {
   const size = pattern.rows[0].length;

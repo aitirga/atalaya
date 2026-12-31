@@ -49,6 +49,8 @@ import { QuickMeal } from "./nutrition/camera.js";
 import { canSeeNutrition, nutritionPerson } from "./nutrition/page.js";
 import { primeKeyboard } from "./nutrition/common.js";
 import { GuestApp } from "./views/guest.js";
+import { useOfflineRehearsal } from "./views/song-edition.js";
+import { Rehearsal } from "./views/song-rehearsal.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
 // the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
@@ -235,7 +237,9 @@ function App() {
   }, [loaded]);
   // No answer from home (no coverage, or the page opened from what this device keeps): the shopping
   // list still works, from the last one this device saw (outbox.js).
-  const offline = !loaded && store.shoppingKept && (store.link === "closed" || store.late);
+  const waiting = !loaded && (store.link === "closed" || store.late || !navigator.onLine);
+  const rehearsal = useOfflineRehearsal(waiting);
+  const offline = !rehearsal && waiting && store.shoppingKept;
   const home = loaded ? buildHome(store) : null;
   const room = roomId && home ? home.rooms.find((candidate) => (candidate.id || "other") === roomId) : null;
   const inSettings = SETTINGS.some(([path]) => path === route);
@@ -361,7 +365,9 @@ function App() {
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
       ${loaded && store.connected && html`<${ZigbeeBanner} store=${store} />`}
       ${temporary && html`<${TemporaryPage} state=${temps} />`}
-      ${!loaded && !temporary && !offline && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
+      ${!loaded && !temporary && !offline && !rehearsal && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
+      ${rehearsal && html`<${Rehearsal} key=${rehearsal.id} id=${rehearsal.id} song=${rehearsal}
+        notation=${rehearsal.notation} home="#/casa/tools/canciones" />`}
       ${offline && !temporary &&
       html`<div class="offline-note" role="status">
           <${Icon} name="wifi" />
@@ -372,7 +378,7 @@ function App() {
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
       ${loaded && route === "" && html`<${PinnedViews} />`}
       ${loaded && route === "" && html`<${HomeView} temporaryLinks=${html`<${TemporaryLinks} live items=${temps.visible} />`} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
-      ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
+      ${loaded && route === "casa" && !rehearsal && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "compra" && html`<${CompraView} />`}

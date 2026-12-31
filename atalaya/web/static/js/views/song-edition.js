@@ -1,48 +1,85 @@
 // Private rehearsal drafts. Editing is immediate on this device. "Guardar" is the only
 // operation that changes the arrangement in the house, and it checks its own revision.
 import { useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { fromSheet, patternFor, TRACKS } from "../songs-arrangement.js";
+import { fromSheet, samePlan, validPlan } from "../songs-arrangement.js";
 import { readPref, writePref } from "../store.js";
 import { songsApi } from "./songs.js";
 
-// A saved edition can still be reopened from the score if the device loses Wi-Fi mid-session.
-// Edited drafts also survive a closed tab. Avoid a permanent second copy of the whole library.
+// The last saved rehearsal can survive a reload of this tab. Only an edited draft
+// stays after closing it. Never cache the library, photos, lyrics or audio.
 const recent = new Map();
-function remember(id, response) {
+const SESSION = "atalaya.songs.lastRehearsal";
+const draftKey = (id) => `songs.rehearsal.${id}`;
+function remember(id, response, meta) {
   recent.delete(id);
   recent.set(id, response);
   if (recent.size > 8) recent.delete(recent.keys().next().value);
+  try {
+    if (response.arrangement) {
+      sessionStorage.setItem(SESSION, JSON.stringify({ ...meta, id, rev: response.rev, plan: response.arrangement }));
+    } else if (JSON.parse(sessionStorage.getItem(SESSION))?.id === id) sessionStorage.removeItem(SESSION);
+  } catch { /* The in-memory copy still works when storage is disabled. */ }
 }
 
-function draftOf(key) {
+function editionOf(raw) {
   try {
-    const draft = JSON.parse(readPref(key));
-    const { meter, parts, bpm } = draft.plan;
-    const size = patternFor(meter).rows[0].length;
-    if (Number.isInteger(draft.rev) && Number.isInteger(bpm) && parts.length && parts.every((part) =>
-      Array.isArray(part.bars) && part.bars.length && part.bars.every(Array.isArray) &&
-      part.rows.length === 7 && part.rows.every((row) => row.length === size && /^[012]+$/.test(row)) &&
-      part.levels.length === TRACKS.length && part.on.length === TRACKS.length)) return draft;
+    const draft = JSON.parse(raw);
+    if (Number.isSafeInteger(draft?.rev) && draft.rev >= 0 && validPlan(draft.plan)) return draft;
   } catch { /* No draft or an old format. */ }
   return null;
 }
 
-export function useEdition(id, song, rhythm) {
-  const key = `songs.rehearsal.${id}`, path = `/${id}/arrangement`;
+function lastSaved(id) {
+  try {
+    const last = editionOf(sessionStorage.getItem(SESSION));
+    if (last?.id === id) return last;
+  } catch { /* No session storage. */ }
+  return null;
+}
+
+// A direct link opened from the service worker cannot rely on the house snapshot.
+// Keep the same editor mounted through reconnection, including any running audio.
+export function useOfflineRehearsal(waiting) {
+  const [local, setLocal] = useState(null);
+  useEffect(() => {
+    const follow = () => {
+      const id = /^#\/casa\/tools\/canciones\/([0-9a-f]{12})\/ensayo$/.exec(location.hash)?.[1];
+      setLocal((current) => {
+        if (current?.id === id) return current;
+        if (!waiting || !id) return null;
+        const copy = editionOf(readPref(draftKey(id))) || lastSaved(id);
+        if (!copy) return null;
+        const title = typeof copy.title === "string" && copy.title || "Ensayo";
+        return { id, title, notation: copy.notation === "latin" ? "latin" : "english" };
+      });
+    };
+    follow();
+    addEventListener("hashchange", follow);
+    return () => removeEventListener("hashchange", follow);
+  }, [waiting]);
+  return local;
+}
+
+export function useEdition(id, song, rhythm, notation) {
+  const key = draftKey(id), path = `/${id}/arrangement`;
+  const meta = { title: song.title, notation };
   const [view, draw] = useState({ status: "loading" });
   const doc = useRef({ past: [], future: [], stamp: 0, mounted: true }).current;
   const show = () => {
     if (!doc.mounted) return;
     draw({
-      plan: doc.plan, selected: doc.selected, ai: doc.ai, status: doc.status, info: doc.info,
+      plan: doc.plan, selected: doc.selected, ai: doc.ai && !doc.offline, status: doc.status, info: doc.info,
+      offline: doc.offline, removed: doc.conflict && !doc.conflict.arrangement,
       canUndo: !!doc.past.length, canRedo: !!doc.future.length, conflict: !!doc.conflict,
       error: doc.error, unsaved: doc.unsaved, saving: doc.saving,
     });
   };
   const keep = () => {
     doc.unsaved = doc.plan !== doc.saved;
-    const value = doc.unsaved ? JSON.stringify({ plan: doc.plan, rev: doc.rev }) : null;
-    writePref(key, value);
+    const value = doc.unsaved ? JSON.stringify({ ...meta, plan: doc.plan, rev: doc.rev, selected: doc.selected }) : null;
+    // A reply from this tab must never erase a later draft written in another.
+    if (value || doc.stored === readPref(key)) writePref(key, value);
+    doc.stored = value;
     doc.status = !value ? "Guardado" : readPref(key) === value ? "Borrador en este dispositivo" : "Sin guardar en este dispositivo";
     show();
   };
@@ -50,11 +87,9 @@ export function useEdition(id, song, rhythm) {
     doc.status = "loading";
     doc.error = "";
     show();
-    const draft = draftOf(key);
     let response;
     try {
-      response = await songsApi(path);
-      remember(id, response);
+      if (navigator.onLine) response = await songsApi(path);
     } catch (error) {
       if (error.status && error.status < 500) {
         doc.error = error.message;
@@ -64,11 +99,16 @@ export function useEdition(id, song, rhythm) {
       }
     }
     if (!doc.mounted) return;
+    doc.offline = !response;
     doc.ai = !!response?.ai;
-    const available = response || recent.get(id);
+    if (response) remember(id, response, meta);
+    doc.stored = readPref(key);
+    const draft = editionOf(doc.stored);
+    const last = !response && lastSaved(id);
+    const available = response || recent.get(id) || (last && { rev: last.rev, arrangement: last.plan });
     doc.rev = draft?.rev ?? available?.rev ?? 0;
     doc.saved = available?.arrangement;
-    const same = draft && JSON.stringify(draft.plan) === JSON.stringify(doc.saved);
+    const same = draft && samePlan(draft.plan, doc.saved) && (!!response || draft.rev === available.rev);
     if (draft && !same) {
       doc.plan = draft.plan;
       if (response && draft.rev !== response.rev) doc.conflict = response;
@@ -76,36 +116,62 @@ export function useEdition(id, song, rhythm) {
     } else if (doc.saved) {
       doc.rev = available.rev;
       doc.plan = doc.saved;
-      doc.status = response ? "Guardado" : "Guardado · Sin conexión";
-      if (same) writePref(key, null);
-    } else {
+      doc.status = "Guardado";
+      if (same && response) writePref(key, null);
+    } else if (song.sections) {
       const first = fromSheet(song, rhythm);
       doc.plan = first.plan;
       doc.info = first;
-      doc.status = response ? "Sin guardar" : "Sin conexión · Desde la hoja";
+      doc.status = "Sin guardar";
+    } else {
+      doc.error = "No hay una copia de este ensayo. Vuelve a abrir la canción cuando tengas conexión.";
+      doc.status = "failed";
+      show();
+      return;
     }
-    doc.selected = doc.plan.parts[0].id;
+    doc.selected = doc.plan.parts.find((part) => part.id === draft?.selected)?.id || doc.plan.parts[0].id;
     doc.unsaved = doc.plan !== doc.saved;
     show();
   };
   useEffect(() => {
     load();
-    const reconnect = async () => {
-      if (!doc.plan || doc.saving || doc.conflict) return;
+    const lost = () => { doc.offline = true; show(); };
+    const reconnect = async (event) => {
+      if ((event.type === "pageshow" && !event.persisted) || document.hidden || !navigator.onLine ||
+          !doc.plan || doc.saving || doc.conflict || doc.checking) return;
+      doc.checking = true;
       const revision = doc.rev;
       try {
         const response = await songsApi(path);
-        if (!doc.mounted || doc.rev !== revision || doc.saving) return;
-        remember(id, response);
+        if (!doc.mounted || doc.rev !== revision || doc.saving || doc.conflict) return;
+        remember(id, response, meta);
         doc.ai = response.ai;
-        doc.error = "";
+        if (doc.offline) doc.error = "";
+        doc.offline = false;
+        if (samePlan(doc.plan, response.arrangement)) {
+          doc.rev = response.rev;
+          doc.saved = doc.plan;
+          keep();
+          return;
+        }
         if (response.rev !== revision) doc.conflict = response;
-        else if (!doc.unsaved) doc.status = "Guardado";
         show();
-      } catch { /* Continue rehearsing with the local edition until the next successful request. */ }
+      } catch (error) {
+        if (error.status && error.status < 500) doc.error = error.message;
+        else doc.offline = true;
+        show();
+      } finally { doc.checking = false; }
     };
-    addEventListener("online", reconnect);
-    return () => { doc.mounted = false; removeEventListener("online", reconnect); };
+    const events = ["online", "atalaya:online", "pageshow"];
+    for (const event of events) addEventListener(event, reconnect);
+    addEventListener("offline", lost);
+    document.addEventListener("visibilitychange", reconnect);
+    return () => {
+      doc.mounted = false;
+      for (const event of events) removeEventListener(event, reconnect);
+      removeEventListener("offline", lost);
+      document.removeEventListener("visibilitychange", reconnect);
+    };
   }, []);
   const select = (ident) => { doc.selected = ident; show(); };
   const snapshot = () => ({ plan: doc.plan, selected: doc.selected });
@@ -134,24 +200,30 @@ export function useEdition(id, song, rhythm) {
   };
   const save = async () => {
     if (doc.saving || doc.conflict) return;
-    const sent = doc.plan, before = readPref(key);
+    const sent = doc.plan, before = doc.stored;
     doc.saving = true;
     doc.error = "";
     show();
     try {
       const saved = await songsApi(path, "PUT", { rev: doc.rev, arrangement: sent });
-      remember(id, saved);
+      remember(id, saved, meta);
       if (!doc.mounted) {
         if (before && before === readPref(key)) writePref(key, null);
         return;
       }
       doc.rev = saved.rev;
+      doc.offline = false;
       doc.saved = sent;
       doc.info = null;
       keep();
     } catch (error) {
-      if (error.answer?.stale) doc.conflict = error.answer;
-      else doc.error = error.status ? error.message : "Sin conexión. Vuelve a pulsar Guardar cuando recuperes la red.";
+      if (error.answer?.stale) {
+        doc.conflict = error.answer;
+        remember(id, error.answer, meta);
+      } else {
+        doc.offline = !error.status;
+        doc.error = error.status ? error.message : "Sin conexión. Vuelve a pulsar Guardar cuando recuperes la red.";
+      }
     } finally {
       doc.saving = false;
       show();
@@ -162,11 +234,9 @@ export function useEdition(id, song, rhythm) {
     doc.rev = rev;
     doc.saved = arrangement;
     doc.conflict = null;
-    if (mine) keep(); // a second, explicit Save is required
-    else {
-      const current = arrangement || fromSheet(song, rhythm).plan;
-      change(current, current.parts[0].id);
-    }
+    doc.offline = false;
+    if (mine || !arrangement) keep(); // a second, explicit Save is required
+    else change(arrangement, arrangement.parts[0].id);
   };
   return {
     ...view, load, select, change, save, resolve, read: () => doc.plan,

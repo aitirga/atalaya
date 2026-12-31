@@ -153,6 +153,10 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
   const [playing, setPlaying] = useState(-1);
   const body = useRef(null);
   const comparing = choices.length > 0;
+  // If the connection drops with the form open, preserve the text for later.
+  // Returning online must never turn a local request into a remote one.
+  useEffect(() => { if (!ai) setMode("local"); }, [ai]);
+  const remote = ai && mode === "ai";
   useLayoutEffect(() => {
     // The form can be taller than a phone. Show both takes immediately and keep
     // the user's settings when going back to adjust them.
@@ -177,7 +181,7 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
     clear();
     setBusy(true);
     try {
-      const pair = mode === "local" ? localChoices(plan, part, tracks, energy)
+      const pair = !remote ? localChoices(plan, part, tracks, energy)
         : (await songsApi(`/${id}/arrangement/generate`, "POST", brief(plan, part, tracks, style))).choices;
       setChoices(pair.map((choice) => proposal(part, choice, tracks)));
     } catch (problem) {
@@ -199,20 +203,20 @@ export function Generator({ id, plan, part, ai, canDuplicate, volume, sink, acce
     <div class="sa-generator" ref=${body} tabindex="-1">
       ${!comparing && html`
       ${ai ? html`<${Pills} label="Generador" disabled=${busy} value=${mode} options=${[{ value: "ai", label: "IA de Atalaya", icon: "sparkles" }, { value: "local", label: "Local" }]} onChange=${(next) => { clear(); setMode(next); }} />`
-        : html`<p class="sg-note">Generador local activo. La generación por texto requiere la IA de Atalaya fuera de la demo.</p>`}
+        : html`<p class="sg-note">Generador local activo. Para generar por texto necesitas conexión y la IA de Atalaya.</p>`}
       <strong>Elige las pistas que quieres crear</strong>
       <div class="sg-row">${TRACKS.map(({ key, label }) => html`<button type="button" class="btn small" disabled=${busy || (!harmonic && key !== "drums")}
         aria-pressed=${String(tracks.includes(key))} onClick=${() => { clear(); setTracks(tracks.includes(key) ? tracks.filter((t) => t !== key) : [...tracks, key]); }}>${label}</button>`)}
       </div>
       ${!harmonic && html`<p class="sg-note">Para acompañamientos con armonía, añade acordes en los compases de esta parte.</p>`}
-      ${mode === "ai" ? html`<label>¿Cómo quieres que suene?
+      ${remote ? html`<label>¿Cómo quieres que suene?
         <textarea disabled=${busy} rows="3" maxLength="240" value=${style} onInput=${(e) => { clear(); setStyle(e.target.value); }} placeholder="Guitarra arpegiada y cuerdas largas, con espacio para el piano"></textarea>
         </label>
         <p class="sg-note">Se enviarán tu descripción, compás, tempo, tipo y longitud de la parte, patrones y pistas elegidas. La letra, los acordes y el audio quedan fuera.</p>`
         : html`<strong>Intensidad</strong>
         <${Pills} label="Intensidad" options=${["Suave", "Media", "Alta"].map((label, value) => ({ label, value }))} value=${energy} onChange=${(n) => { clear(); setEnergy(n); }} />
         <p class="sg-note">El generador local combina acentos de tus patrones con ritmos de práctica. Funciona sin enviar datos.</p>`}
-      <button type="button" class="sg-primary" disabled=${busy || !tracks.length} aria-busy=${String(busy)} onClick=${generate}><${Icon} name="sparkles" />${busy ? "Creando dos propuestas…" : mode === "ai" ? "Generar con IA" : "Generar dos propuestas"}</button>
+      <button type="button" class="sg-primary" disabled=${busy || !tracks.length} aria-busy=${String(busy)} onClick=${generate}><${Icon} name="sparkles" />${busy ? "Creando dos propuestas…" : remote ? "Generar con IA" : "Generar dos propuestas"}</button>
       `}
       ${comparing && html`<div class="sa-heading">
         <button type="button" class="btn small" onClick=${clear}><${Icon} name="back" />Ajustar</button>

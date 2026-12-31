@@ -170,8 +170,8 @@ function Listening({ plan, band, measuring, reset }) {
     <${Output} output=${output} disabled=${playing} />
     <details class="sa-options"><summary>Opciones del arreglo</summary>
       <p class="sg-note">El WAV incluye todas las partes y sus volúmenes, sin la entrada. El volumen de escucha solo se usa al tocar. El arreglo es independiente de la hoja.</p>
-      <button type="button" class="btn small" data-sure=${sure || null} disabled=${playing || measuring}
-        onClick=${() => { if (sure) reset(); setSure(!sure); }} onBlur=${() => setSure(false)}><${Icon} name="refresh" />${sure ? "¿Volver a empezar desde la hoja?" : "Volver a importar las partes de la hoja"}</button>
+      ${reset && html`<button type="button" class="btn small" data-sure=${sure || null} disabled=${playing || measuring}
+        onClick=${() => { if (sure) reset(); setSure(!sure); }} onBlur=${() => setSure(false)}><${Icon} name="refresh" />${sure ? "¿Volver a empezar desde la hoja?" : "Volver a importar las partes de la hoja"}</button>`}
     </details>
   </section>`;
 }
@@ -249,7 +249,7 @@ function Desk({ id, song, notation, editor, rhythm, band }) {
         canDuplicate=${canDuplicate} duplicate=${() => insert(copyPart(part))} groove=${groove} applyGroove=${applyGroove} />
     </div>
     ${editor.info && html`<p class="sg-note sa-origin">Punto de partida editable. Hemos asignado un compás por acorde de la hoja y cuatro vacíos a cada parte sin acordes.${song.capo ? ` Se ha aplicado la cejilla de ${song.capo} semitonos.` : ""}</p>`}
-    <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${reset} />
+    <${Listening} plan=${plan} band=${band} measuring=${tempo.measuring} reset=${song.sections && reset} />
     ${generating && html`<${Generator} id=${id} plan=${plan} part=${part} ai=${editor.ai} canDuplicate=${canDuplicate}
       volume=${band.volume} sink=${band.output.sink} close=${() => generate(false)}
       accept=${(take, suffix) => { generate(false); if (suffix) insert(copyPart(take, suffix)); else patch(take); }} />`}
@@ -265,7 +265,7 @@ export function Rehearsal({ id, song, notation, home, modes }) {
     } catch { /* use the practice settings of this song */ }
     return base;
   });
-  const editor = useEdition(id, song, rhythm);
+  const editor = useEdition(id, song, rhythm, notation);
   const band = useBand(editor, rhythm);
   const step = (action) => { band.stop(); action(); };
   useEffect(() => {
@@ -280,17 +280,19 @@ export function Rehearsal({ id, song, notation, home, modes }) {
   return html`<div class="song-editor sa-rehearsal">
     <header class="se-head">
       <a class="round" href=${home} aria-label="Volver a las canciones"><${Icon} name="back" /></a>
-      <div class="grow"><h2>${song.title || "Sin título"}</h2><small role="status">${editor.saving ? "Guardando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "Sin conexión" : editor.status}</small></div>
+      <div class="grow"><h2>${song.title || "Sin título"}</h2><small role="status">${editor.saving ? "Guardando…" : editor.status === "loading" ? "Abriendo ensayo…" : editor.status === "failed" ? "No se pudo abrir" : editor.status + (editor.offline ? " · Sin conexión" : "")}</small></div>
       <button type="button" class="round" aria-label="Deshacer arreglo" disabled=${!editor.canUndo} onClick=${() => step(editor.undo)}><${Icon} name="undo" /></button>
       <button type="button" class="round" aria-label="Rehacer arreglo" disabled=${!editor.canRedo} onClick=${() => step(editor.redo)}><${Icon} name="redo" /></button>
       <button type="button" class="btn small" disabled=${!editor.unsaved || editor.saving || editor.conflict} onClick=${editor.save}>Guardar</button>
     </header>
-    <div class="se-bar">${modes}</div>
+    <div class="se-bar">${modes || (editor.offline
+      ? html`<p class="sg-note">Puedes ensayar y editar aquí. Cuando vuelva la conexión, podrás guardar en Atalaya.</p>`
+      : html`<a class="btn small" href=${`${home}/${id}`}>Abrir la canción</a>`)}</div>
     ${editor.error && html`<p class="sg-warn" role="alert">${editor.error}</p>`}
     ${editor.status === "failed" && html`<button type="button" class="btn" onClick=${editor.load}>Volver a abrir el ensayo</button>`}
     ${editor.conflict && html`<div class="sg-warn" role="alert">
-      <p>Hay una edición más reciente en otro dispositivo. Puedes abrirla y recuperar tu borrador con Deshacer, o conservar el tuyo para guardarlo después.</p>
-      <div class="sg-row"><button type="button" class="btn small" onClick=${() => step(() => editor.resolve(false))}>Abrir la guardada</button>
+      <p>${editor.removed ? "Este arreglo ya no está en Atalaya. Puedes conservar tu copia para volver a guardarla." : "Hay una edición más reciente en otro dispositivo. Puedes abrirla y recuperar tu borrador con Deshacer, o conservar el tuyo para guardarlo después."}</p>
+      <div class="sg-row">${!editor.removed && html`<button type="button" class="btn small" onClick=${() => step(() => editor.resolve(false))}>Abrir la guardada</button>`}
         <button type="button" class="btn small" onClick=${() => editor.resolve(true)}>Conservar mi borrador</button></div>
     </div>`}
     ${editor.plan && html`<${Desk} id=${id} song=${song} notation=${notation} editor=${editor} rhythm=${rhythm} band=${band} />`}
