@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.217
+
+- Cancionero: el seguidor pasa antes a la parte siguiente y entiende acordes con tensiones, otros bajos y acordes de paso
+
 ## 0.10.216
 
 - Cancionero: el piano reconoce acordes con tensiones, alteraciones y otros bajos; frases y partes especiales en otro color tocando un hueco; semidisminuido y disminuido como ø y °; al editar, el seguidor no pierde el sitio
