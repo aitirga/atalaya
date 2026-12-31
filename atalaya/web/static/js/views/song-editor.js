@@ -767,7 +767,12 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
     change(next);
     onSelect({ s, l, index: there });
   };
-  usePlayed((name) => line && onPlayed(name) && set(name, true));
+  const [ways, setWays] = useState([]); // what the keys just played may be called
+  usePlayed((name, others) => {
+    if (!line || !onPlayed(name)) return;
+    setWays([name, ...others]);
+    set(name, true);
+  }, chordsOf(song));
   const build = ({ root = parts.root, quality = parts.quality, bass = parts.bass }) => set(root + quality + (bass ? `/${bass}` : ""));
   const step = (by) => {
     if (!line) return;
@@ -810,6 +815,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
   if (!line) return null;
   const known = chordsOf(song).slice(0, 12);
   const used = known.map((name) => name.split("/")[0]);
+  const besides = ways.includes(shown) ? ways.filter((name) => name !== shown) : [];
   const more = chordsOfKey(keyOf(song), known.some((name) => /7/.test(name))).filter((name) => !used.includes(name));
   const reach = reachOf(song, s, l);
   const old = start.current.name;
@@ -860,6 +866,8 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
         <button type="button" role="radio" aria-checked=${String(alone)} onClick=${() => setAlone(true)}>Solo aquí</button></div>`}
       ${others > 0 && html`<button type="button" onClick=${() => { update(replaceChord(song, old, chord.name)); start.current.name = chord.name; }}>${others === 1 ? "El otro" : `Los otros ${others}`} ${showChord(old, notation)} → ${showChord(chord.name, notation)}</button>`}
     </div>`}
+    ${besides.length > 0 && html`<div class="se-keys ways" role="group" aria-label="También puede ser"><small>O bien</small>
+      ${besides.map((name) => html`<button type="button" key=${name} onClick=${() => set(name)}>${showChord(name, notation)}</button>`)}</div>`}
     ${known.length + more.length > 0 && html`<div class="se-keys known" role="group" aria-label="Acordes de la canción">
       ${known.map((name) => html`<button type="button" key=${name} aria-pressed=${String(shown === name)} onClick=${() => set(name)}>${showChord(name, notation)}</button>`)}
       ${more.map((name) => html`<button type="button" class="of-key" key=${`key ${name}`} title="Del tono de la canción" onClick=${() => set(name)}>${showChord(name, notation)}</button>`)}
@@ -1357,7 +1365,7 @@ export function SongEditor({ kept, ai, playing, references, notation, onNotation
       if (l >= 0) select({ s: part, place: part === s ? place : part, l, ...(index >= 0 ? { index } : { at: letter }) });
     };
     return { place, whole, from, count, turn, writer: {
-      whole, at, top, notation, piano, said, hint: hint(s), onWrite: type, onPlay: (row, letter, name) => onPlayed(name) && playThere(row, letter, name), onDone: () => leave(turn), onCancel: forget, onChord: chordAt, onStep: (again) => (again ? redo() : undo()),
+      whole, known: chordsOf(full), at, top, notation, piano, said, hint: hint(s), onWrite: type, onPlay: (row, letter, name) => onPlayed(name) && playThere(row, letter, name), onDone: () => leave(turn), onCancel: forget, onChord: chordAt, onStep: (again) => (again ? redo() : undo()),
       lines: lines.slice(from, from + count).map((line, i) => ({ text: line.text, chords: shown[from + i]?.chords || line.chords })),
       onBis: whole && { on: (row) => !!lines[row] && !!sungAgain(lines[row])[1], put: (row) => lines[row]?.text && rewrite(setBis(now(), s, row, !sungAgain(lines[row])[1]).sections[s].lines) },
       children: twins.length > 0 && html`<span class="se-same" role="radiogroup" aria-label="Dónde se escribe">

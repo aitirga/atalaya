@@ -81,7 +81,9 @@ function route(parts, how, r) {
   return out;
 }
 
-export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.03, pedal = null, melody = null, player = null } = {}) {
+export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.03, pedal = null, melody = null, player = null, rich = 0 } = {}) {
+  // `rich`: how many of the chords are played with more than is written, as in jazz: sevenths, tensions, altered ones,
+  // without the root in the right hand, and over another bass.
   // `player`: somebody's own way with the song, the same whatever else changes from one time to another
   const own = player === null ? null : random(player);
   let r = own || random(seed);
@@ -104,11 +106,25 @@ export function play(song, { how = "through", seed = 1, tone = null, wrong = 0.0
   };
   const beat = () => { drift = 0.94 * drift + 0.022 * gauss(); return 60 / bpm * Math.exp(drift); };
   const hand = (name) => {
+    if (r() < rich) return jazz(name);
     const [low, ...high] = notesOf(name);
     let notes = [...new Set(high.map((n) => n % 12))].map((pc) => 60 + pc + (pc < 7 && r() < 0.5 ? 12 : 0) - (pc > 8 ? 12 : 0));
     if (notes.length > 3 && r() < 0.4) notes = notes.filter((_, i) => i !== 2);
     if (r() < 0.15) notes.push(62 + (low % 12)); // a ninth of his own
     return [[low, ...(r() < 0.5 ? [low + 12] : [])], notes.sort((a, b) => a - b)];
+  };
+  const jazz = (name) => {
+    const [low, ...high] = notesOf(name), root = low % 12, own = new Set(high.map((n) => (n - low + 120) % 12));
+    const third = own.has(4) ? 4 : own.has(3) ? 3 : own.has(5) ? 5 : 7, dominant = own.has(4) && own.has(10);
+    const more = own.has(6) && own.has(3) ? [10, 2, 5] : third === 3 ? pick([[10], [10, 2], [10, 2, 5], [9], [10, 9]]) : dominant ? pick([[2], [9], [2, 9], [1], [1, 8], [3], [6, 2], [1, 9], [3, 8]]) : pick([[11], [11, 2], [9], [9, 2], [2], [11, 6], [10, 9]]);
+    const steps = new Set([third, ...(dominant || own.has(10) ? [10] : own.has(11) ? [11] : []), ...more]);
+    if (r() < 0.5) steps.add([...own].find((step) => step > 5 && step < 9) ?? 7);
+    if (r() < 0.35) steps.add(0);
+    let at = 52 + Math.floor(5 * r());
+    const notes = [...steps].map((step) => (root + step) % 12).sort(() => r() - 0.5).slice(0, 5).map((pc) => at + ((pc - at) % 12 + 12) % 12).sort((a, b) => a - b);
+    const way = r();
+    const under = way < 0.7 ? low : way < 0.85 ? low + third : way < 0.95 ? low + 7 - (low > 41 ? 12 : 0) : low + 6; // or the tritone's
+    return [[under], [...new Set(notes)]];
   };
   const chord = (name, count, where) => {
     const sounding = r() < wrong ? pick(names) : name;

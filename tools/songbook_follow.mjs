@@ -51,7 +51,7 @@ for (const how of HOWS) for (const [name, make] of [["antes", process.env.NEW ? 
   const start = performance.now();
   songs.forEach((song, i) => {
     if (i % Number(every) !== Number(process.env.OFFSET || 0) || !scoreOf(song)) return;
-    for (const seed of (process.env.SEEDS || "1,2").split(",").map(Number)) out.push({ title: song.title, ...follow(make, song, play(song, { how, seed: 100 * i + seed, wrong: Number(process.env.WRONG || 0.03) })) });
+    for (const seed of (process.env.SEEDS || "1,2").split(",").map(Number)) out.push({ title: song.title, ...follow(make, song, play(song, { how, seed: 100 * i + seed, wrong: Number(process.env.WRONG || 0.03), rich: Number(process.env.RICH || 0) })) });
   });
   const pct = (key) => `${(100 * mean(out.map((one) => one[key]))).toFixed(0)} % (p10 ${(100 * low(out.map((one) => one[key]))).toFixed(0)})`;
   console.log(how.padEnd(9), name, `n=${out.length}`, "bloque", pct("right"), "| igual", pct("like"), "| línea ±1", pct("near"), "| línea", pct("exact"), "| cambios/min", mean(out.map((one) => one.changes)).toFixed(1), "| tarda", mean(out.map((one) => one.late)).toFixed(1), "s |", ((performance.now() - start) / 1000).toFixed(0), "s");

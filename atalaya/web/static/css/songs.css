@@ -288,7 +288,7 @@ a.sg-song:active { transform: scale(0.985); }
 @media (min-width: 900px) { /* wide and low: the sheet needs the height */
   .se-tray { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: dense; gap: 9px 20px; align-items: start; width: min(100%, 1040px); }
   .se-tray > * { grid-column: 1 / -1; }
-  .se-tray > :is(.se-keys.known, .se-keys.roots) { grid-column: 1; margin: 0; padding: 0; }
+  .se-tray > :is(.se-keys.known, .se-keys.roots, .se-keys.ways) { grid-column: 1; margin: 0; padding: 0; }
   .se-tray > .se-panes, .se-tray > .se-panes ~ * { grid-column: 2; }
 }
 @keyframes se-rise { from { transform: translateY(40px); opacity: 0; } }
@@ -314,6 +314,9 @@ a.sg-song:active { transform: scale(0.985); }
 .se-keys button[aria-pressed="true"] { background: var(--text); color: var(--surface-solid); }
 .se-keys.known button { background: color-mix(in srgb, #b0242c 16%, transparent); }
 .se-keys.known button[aria-pressed="true"] { background: #b0242c; color: #fff; }
+.se-keys.ways { align-items: center; }
+.se-keys.ways small { flex: none; color: var(--text-2); font-size: 13px; }
+.se-keys.ways button { background: var(--accent-soft); color: var(--accent); }
 .se-keys.roots { gap: 5px; margin: 0; padding: 0; }
 .se-keys.roots button { flex: 1 1 0; min-width: 0; padding: 0; }
 .se-keys.roots .sign { font-size: 18px; }

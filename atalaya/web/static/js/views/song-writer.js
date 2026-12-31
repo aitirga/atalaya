@@ -146,11 +146,11 @@ function letterUnder(text, at) {
   return [at, at - 1, at + 1].find((one) => starts.has(one)) ?? at;
 }
 
-/** Each chord played on the piano, for what is on the screen now. */
-export function usePlayed(tell) {
-  const now = useRef(tell);
-  now.current = tell;
-  useLayoutEffect(() => hearChords((name) => now.current(name)), []);
+/** Each chord played on the piano, for what is on the screen now: tell(name, others). `song` has the chords it goes with. */
+export function usePlayed(tell, song = []) {
+  const now = useRef({});
+  now.current = { tell, song };
+  useLayoutEffect(() => hearChords((...told) => now.current.tell(...told), () => now.current.song), []);
 }
 
 const alikeAtEnd = (one, other) => {
@@ -165,7 +165,7 @@ const alikeAtEnd = (one, other) => {
  * Enter makes another line of them. `onWrite(text)` tells what they say now, `onLeave(by, x)` that the caret goes out of them up (-1) or down (1).
  * With a `piano`, `onPlay(line, letter, name)` tells the chord played there, or null, and `said` answers in its bar.
  */
-export function Writer({ lines, at, top = null, whole, notation, hint, piano, said, onWrite, onDone, onCancel, onChord, onPlay, onBis, onLeave, onStep, children }) {
+export function Writer({ lines, known = [], at, top = null, whole, notation, hint, piano, said, onWrite, onDone, onCancel, onChord, onPlay, onBis, onLeave, onStep, children }) {
   const box = useRef(null);
   const page = useRef(null);
   const bar = useRef(null);
@@ -345,7 +345,7 @@ export function Writer({ lines, at, top = null, whole, notation, hint, piano, sa
     } else if (place[0] !== (by < 0 ? 0 : text.length)) return;
     if (onLeave(by, x)) event.preventDefault();
   };
-  usePlayed((name) => onPlay(row, under, name));
+  usePlayed((name) => onPlay(row, under, name), known);
   /** An iPad leaves the caret at an end of the word touched: here it goes where the finger was. */
   const onTouch = (event) => {
     if (event.pointerType !== "touch" || event.detail > 1 || !getSelection().isCollapsed) return;

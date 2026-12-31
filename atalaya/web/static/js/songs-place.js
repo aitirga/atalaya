@@ -6,7 +6,8 @@
 // is learnt while playing, as are the notes that whoever plays puts in each chord: what is learnt in a verse is known
 // in the next one. Nothing is kept for another day: it was tried, and the sheet did not follow any better for it.
 
-import { notesOf } from "../songbook/model.js";
+import { notesOf, splitChord } from "../songbook/model.js";
+import { colours } from "./songs-chords.js";
 import { HOP, scoreOf } from "./songs-ear.js";
 
 const mod = (note) => ((note % 12) + 12) % 12;
@@ -42,6 +43,13 @@ export const KNOBS = {
   early: 0.8, // the same, when the part shown is not at its end: a wrong chord is not another part
   learn: 1, // how much is learnt from what is heard
   prior: 0.4, // how many times heard is worth what the words say of how long a chord lasts
+  third: 1, // how much the third of a chord says, over its other notes
+  colour: 0, // and the tensions that may be played on it
+  turned: 0, // how likely another bass of the chord is
+  idle: 1, // with the keys: how likely a chord is to change while nothing is struck
+  hit: 1, // when something is
+  low: 1, // and when the left hand is
+  lost: 0, // how much easier it is to be anywhere, the less what sounds is like the place shown
   calm: 0.006, // how fast the usual pace changes with the one heard
 };
 
@@ -53,10 +61,15 @@ function centred(values) {
   return size > 1e-9 ? out.map((one) => one / size) : out;
 }
 
-function shapeOf(name) {
+/** What a chord sounds like: its notes, its third more than any, since it says if it is major or minor, and a little of
+ * those a pianist adds to it; and in the left hand its bass, or else its root, its third or its fifth. */
+function shapeOf(name, { third, colour, turned }) {
   const heard = notesOf(name), notes = new Float32Array(12), bass = new Float32Array(12);
-  for (const note of new Set(heard.map(mod))) for (const [over, part] of OVERTONES) notes[mod(note + over)] += part;
+  const root = mod(notesOf(splitChord(name).root)[0]);
+  for (const note of new Set(heard.map(mod))) for (const [over, part] of OVERTONES) notes[mod(note + over)] += part * ([3, 4].includes(mod(note - root)) ? third : 1);
+  for (const note of colours(name)) notes[note] += colour;
   for (const [over, part] of OVERTONES) bass[mod(heard[0] + over)] += part;
+  for (const note of new Set(heard.map(mod))) if ([0, 3, 4, 6, 7, 8].includes(mod(note - root))) bass[note] += turned;
   return { notes: centred(notes), bass: centred(bass) };
 }
 
@@ -68,7 +81,7 @@ export class Place {
     this.count = chords.length;
     this.names = [...new Set(chords.map((one) => one.name))];
     this.nameAt = Uint8Array.from(chords, (one) => this.names.indexOf(one.name));
-    this.written = this.names.map(shapeOf);
+    this.written = this.names.map((name) => shapeOf(name, this.knobs));
     this.shapes = this.names.map((name) => ({ notes: new Float32Array(12), bass: new Float32Array(12), seen: 0, name }));
     this.lineAt = Uint16Array.from(chords, (one) => one.line);
     this.sectionAt = Uint16Array.from(chords, (one) => lines[one.line].section);
@@ -100,7 +113,8 @@ export class Place {
     this.likes = this.names.map(() => new Float32Array(12));
     this.share = this.names.map((_, n) => this.nameAt.reduce((sum, one) => sum + (one === n), 0) / this.count);
     this.sum = new Float32Array(this.count);
-    this.loudest = this.quiet = this.turned = 0;
+    this.loudest = this.quiet = this.turned = this.odd = 0;
+    this.pulse = 1;
     this.part = 0;
     this.entered = null;
     this.stand(0, 0.35);
@@ -139,7 +153,8 @@ export class Place {
   }
 
   hear(look) {
-    const { notes, bass, loud, pitched = true, delay = 0, thin = false } = look;
+    const { notes, bass, loud, pitched = true, delay = 0, thin = false, struck = null } = look;
+    this.pulse = struck === null ? 1 : this.knobs[struck];
     this.loudest = Math.max(loud, this.loudest * 0.9985);
     const silent = !pitched || loud < Math.max(0.0004, this.loudest * 0.03);
     this.quiet = silent ? this.quiet + HOP : 0;
@@ -194,7 +209,7 @@ export class Place {
       for (let v = 0; v < PACES.length; v++) {
         const held = this.held[t * PACES.length + v], into = spare[v];
         for (let i = 0; i < count; i++) {
-          const go = Math.min(0.9, STAGES * HOP / (this.long[i] * this.unit * PACES[v]));
+          const go = Math.min(0.9, STAGES * HOP * this.pulse / (this.long[i] * this.unit * PACES[v]));
           for (let k = 0; k < STAGES; k++) {
             const mass = held[i * STAGES + k];
             if (mass < 1e-13) continue;
@@ -246,10 +261,11 @@ export class Place {
         spread(Math.min(count - 1, i + 1), back * (1 - past) * 0.75);
         spread(i, back * (1 - past) * 0.25);
       }
-      const leap = total * knobs.leap;
+      const leaps = Math.min(0.05, knobs.leap * Math.exp(knobs.lost * this.odd));
+      const leap = total * leaps;
       for (let v = 0; v < PACES.length; v++) {
         const held = this.held[t * PACES.length + v];
-        for (let i = 0; i < size; i++) held[i] = spare[v][i] * (1 - knobs.leap);
+        for (let i = 0; i < size; i++) held[i] = spare[v][i] * (1 - leaps);
       }
       for (const i of lineOpens) {
         const mass = leap / lineOpens.length;
@@ -287,6 +303,12 @@ export class Place {
         usual[t] += likes[n][t] * this.share[n];
       }
     });
+    if (this.told) { // how much worse the place shown explains this than the best chord of the song would
+      const { tone, chord } = this.told, here = likes[this.nameAt[chord]][tone];
+      let best = here;
+      for (const one of likes) best = Math.max(best, one[tone]);
+      this.odd += (Math.log(best / here) / trust - this.odd) * Math.min(1, 0.04 * count);
+    }
     let total = 0;
     for (let t = 0; t < 12; t++) {
       if (this.tones[t] < 1e-6) { this.tones[t] = 0; continue; }

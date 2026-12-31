@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { notesOf, readChord, shiftChord } from "../../atalaya/web/static/songbook/model.js";
-import { chordOf, MidiTake } from "../../atalaya/web/static/js/songs-midi.js";
+import { chordOf } from "../../atalaya/web/static/js/songs-chords.js";
+import { MidiTake } from "../../atalaya/web/static/js/songs-midi.js";
 
 test("the keyboard and the arrangement agree on roots, qualities, doublings and inversions", () => {
   for (let n = 0; n < 12; n++) {

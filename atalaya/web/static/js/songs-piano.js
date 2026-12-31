@@ -2,7 +2,8 @@
 // leave already, or once it is asked for, any keyboard that is plugged in or paired is heard, also one that comes
 // later. Nothing is sent to it, kept or recorded.
 
-import { chordOf, supportsMidi } from "./songs-midi.js";
+import { namesOf } from "./songs-chords.js";
+import { supportsMidi } from "./songs-midi.js";
 
 const hearers = new Set(); // (message, seconds)
 const watchers = new Set(); // (connected)
@@ -61,27 +62,41 @@ export function watchPiano(tell) {
 }
 
 const FINGERS = 0.18; // seconds: how long the keys have to stay as they are, to be the chord
+const BASS = 0.7; // or how long before it the left hand may have struck its bass, and let it go
 
-/** The chords played, one by one, to write them: `tell(name, keys)` once the fingers are all down, or as soon as they
- * are lifted; `name` is null if those keys are no chord known here. One or two keys are a melody and say nothing. */
-export function hearChords(tell) {
-  const held = new Set();
-  let keys = [], timer = 0;
+/** The chords played, one by one, to write them: `tell(name, others)` once the fingers are all down, or as soon as they
+ * are lifted; `name` is null if those keys are no chord, and `others` are more names it may have. What the pedal keeps
+ * is of the chord too, and so is a bass struck just before it. One or two keys are a melody and say nothing. `song()`
+ * gives the chords it goes with. */
+export function hearChords(tell, song = () => []) {
+  const held = new Set(), kept = new Map(); // kept: let go, but of this chord: note -> when it was struck
+  let keys = [], timer = 0, pedal = false;
+  const struck = new Map();
   const done = () => {
     clearTimeout(timer);
-    if (keys.length > 2) tell(chordOf(keys), keys);
+    if (keys.length > 2) {
+      const [first, ...others] = namesOf(keys, song());
+      tell(first?.name ?? null, others.filter((one) => one.cost < first.cost + 1.2).slice(0, 3).map((one) => one.name));
+      kept.clear();
+    }
     keys = [];
   };
-  const leave = hearPiano(([status, note, velocity]) => {
+  const leave = hearPiano(([status, note, velocity], time) => {
     const command = status & 0xf0;
-    if (command === 0x90 && velocity) {
+    if (command === 0xb0 && note === 64) {
+      pedal = velocity >= 64;
+      if (!pedal) kept.clear();
+    } else if (command === 0x90 && velocity) {
+      for (const [one, at] of kept) if (!pedal && time - at > BASS) kept.delete(one);
       held.add(note);
-      keys = [...held].sort((a, b) => a - b);
+      struck.set(note, time);
+      keys = [...new Set([...held, ...kept.keys()])].sort((a, b) => a - b);
       clearTimeout(timer);
       timer = setTimeout(done, FINGERS * 1000);
     } else if (command === 0x80 || command === 0x90) {
-      held.delete(note);
-      if (keys.length) done();
+      if (!held.delete(note)) return;
+      if (keys.length > 2) done();
+      else { kept.set(note, struck.get(note)); clearTimeout(timer); keys = []; }
     }
   });
   return () => { clearTimeout(timer); leave(); };

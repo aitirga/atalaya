@@ -1,30 +1,8 @@
 // Only the keys of the selected input. No output, recording or MIDI file.
-import { notesOf, shiftChord } from "../songbook/model.js";
+import { chordOf } from "./songs-chords.js";
 import { gridTempo, grooveOf } from "./songs-pulse.js";
 
 export const supportsMidi = () => globalThis.isSecureContext && typeof navigator.requestMIDIAccess === "function";
-
-const pitches = (keys, root = 0) => keys.reduce((mask, key) => mask | (1 << ((key + 12 - root) % 12)), 0);
-const qualities = new Map(
-  ["", "m", "7", "maj7", "m7", "m7b5", "dim", "dim7", "aug", "sus2", "sus4", "6", "m6"]
-    .map((quality) => [pitches(notesOf("C" + quality)), quality]),
-);
-
-// Require all the notes. When the same notes have two names (e.g. C6 and
-// Am7/C), prefer the one whose root is the bass. Octave doublings are fine.
-export function chordOf(keys) {
-  if (keys.length < 3) return null;
-  const bass = Math.min(...keys) % 12;
-  const matches = [];
-  for (const root of new Set([bass, ...keys.map((key) => key % 12)])) {
-    const quality = qualities.get(pitches(keys, root));
-    if (quality == null) continue;
-    const name = shiftChord("C", root) + quality;
-    if (root === bass) return name;
-    matches.push(name + "/" + shiftChord("C", bass));
-  }
-  return matches.length === 1 ? matches[0] : null;
-}
 
 export class MidiTake {
   constructor() {

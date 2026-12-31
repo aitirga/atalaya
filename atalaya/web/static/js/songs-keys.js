@@ -59,7 +59,10 @@ export class Keys {
       notes[mod(note)] += loud * (note > 71 ? 0.55 : 1); // what is sung with the right hand says less
       if (note < LEFT) bass[mod(note)] += loud * (i ? 0.6 : 1);
     });
+    const { time: hit, low } = this.struck || {}; // since the last look
+    const struck = !(hit > (this.looked ?? -1)) ? "idle" : low ? "low" : "hit";
+    this.looked = time;
     const kinds = notes.reduce((count, one) => count + (one > 0.05), 0);
-    return { notes, bass, pitched: sounding.length > 0, loud: sounding.length ? 0.1 : 0, delay: 0, thin: kinds < 2, all };
+    return { notes, bass, pitched: sounding.length > 0, loud: sounding.length ? 0.1 : 0, delay: 0, thin: kinds < 2, all, struck };
   }
 }
