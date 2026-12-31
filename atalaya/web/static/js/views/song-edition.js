@@ -5,6 +5,15 @@ import { fromSheet, patternFor, TRACKS } from "../songs-arrangement.js";
 import { readPref, writePref } from "../store.js";
 import { songsApi } from "./songs.js";
 
+// A saved edition can still be reopened from the score if the device loses Wi-Fi mid-session.
+// Edited drafts also survive a closed tab. Avoid a permanent second copy of the whole library.
+const recent = new Map();
+function remember(id, response) {
+  recent.delete(id);
+  recent.set(id, response);
+  if (recent.size > 8) recent.delete(recent.keys().next().value);
+}
+
 function draftOf(key) {
   try {
     const draft = JSON.parse(readPref(key));
@@ -45,8 +54,9 @@ export function useEdition(id, song, rhythm) {
     let response;
     try {
       response = await songsApi(path);
+      remember(id, response);
     } catch (error) {
-      if (!draft || error.gone) {
+      if (error.status && error.status < 500) {
         doc.error = error.message;
         doc.status = "failed";
         show();
@@ -55,23 +65,24 @@ export function useEdition(id, song, rhythm) {
     }
     if (!doc.mounted) return;
     doc.ai = !!response?.ai;
-    doc.rev = draft?.rev ?? response.rev;
-    doc.saved = response?.arrangement;
+    const available = response || recent.get(id);
+    doc.rev = draft?.rev ?? available?.rev ?? 0;
+    doc.saved = available?.arrangement;
     const same = draft && JSON.stringify(draft.plan) === JSON.stringify(doc.saved);
     if (draft && !same) {
       doc.plan = draft.plan;
       if (response && draft.rev !== response.rev) doc.conflict = response;
       doc.status = "Borrador en este dispositivo";
     } else if (doc.saved) {
-      doc.rev = response.rev;
+      doc.rev = available.rev;
       doc.plan = doc.saved;
-      doc.status = "Guardado";
+      doc.status = response ? "Guardado" : "Guardado · Sin conexión";
       if (same) writePref(key, null);
     } else {
       const first = fromSheet(song, rhythm);
       doc.plan = first.plan;
       doc.info = first;
-      doc.status = "Sin guardar";
+      doc.status = response ? "Sin guardar" : "Sin conexión · Desde la hoja";
     }
     doc.selected = doc.plan.parts[0].id;
     doc.unsaved = doc.plan !== doc.saved;
@@ -79,7 +90,22 @@ export function useEdition(id, song, rhythm) {
   };
   useEffect(() => {
     load();
-    return () => { doc.mounted = false; };
+    const reconnect = async () => {
+      if (!doc.plan || doc.saving || doc.conflict) return;
+      const revision = doc.rev;
+      try {
+        const response = await songsApi(path);
+        if (!doc.mounted || doc.rev !== revision || doc.saving) return;
+        remember(id, response);
+        doc.ai = response.ai;
+        doc.error = "";
+        if (response.rev !== revision) doc.conflict = response;
+        else if (!doc.unsaved) doc.status = "Guardado";
+        show();
+      } catch { /* Continue rehearsing with the local edition until the next successful request. */ }
+    };
+    addEventListener("online", reconnect);
+    return () => { doc.mounted = false; removeEventListener("online", reconnect); };
   }, []);
   const select = (ident) => { doc.selected = ident; show(); };
   const snapshot = () => ({ plan: doc.plan, selected: doc.selected });
@@ -114,6 +140,7 @@ export function useEdition(id, song, rhythm) {
     show();
     try {
       const saved = await songsApi(path, "PUT", { rev: doc.rev, arrangement: sent });
+      remember(id, saved);
       if (!doc.mounted) {
         if (before && before === readPref(key)) writePref(key, null);
         return;
@@ -136,7 +163,10 @@ export function useEdition(id, song, rhythm) {
     doc.saved = arrangement;
     doc.conflict = null;
     if (mine) keep(); // a second, explicit Save is required
-    else change(arrangement, arrangement.parts[0].id);
+    else {
+      const current = arrangement || fromSheet(song, rhythm).plan;
+      change(current, current.parts[0].id);
+    }
   };
   return {
     ...view, load, select, change, save, resolve, read: () => doc.plan,
