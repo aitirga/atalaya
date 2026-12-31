@@ -1145,10 +1145,53 @@ async def test_a_chord_played_on_the_piano_goes_where_the_caret_is(house, engine
         await expect(tray).to_be_visible()
         await page.evaluate("roland.chord(58, 62, 65)")
         await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["Bb@0"], ["C@0", "G7@0"]])
+        # With its tensions; and another name for the same keys, over its bass, is a tap away.
+        await page.evaluate("roland.chord(43, 53, 59, 63)")
+        await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["G7#5@0"], ["C@0", "G7@0"]])
+        await page.evaluate("roland.chord(36, 52, 55, 57)")
+        await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["C6@0"], ["C@0", "G7@0"]])
+        others = tray.get_by_role("group", name="También puede ser")
+        await others.get_by_role("button", name="Am7/C", exact=True).click()
+        await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["Am7/C@0"], ["C@0", "G7@0"]])
+        await page.evaluate("roland.chord(58, 62, 65)")
+        await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["Bb@0"], ["C@0", "G7@0"]])
         await tray.get_by_role("button", name="Cerrar", exact=True).click()
         await page.evaluate("roland.chord(60, 64, 67)")
         await page.wait_for_timeout(300)
         await stand.saved(chords=[["C@0", ""], ["G@0 Am@5", ""], ["C@0", ""], ["Bb@0"], ["C@0", "G7@0"]])
+
+
+@pytest.mark.parametrize(("engine", "width", "height"), SCREENS)
+async def test_a_phrase_goes_in_an_empty_place_and_is_gone_if_nothing_is_written(house, engine, width, height):
+    chorus, verse, middle = ["Gora gora beti", "Hator"], ["Bat bi hiru", "Lau bost"], ["Gora, gora beti!", "Hator"]
+    rest = [middle, ["Sei zazpi"], ["GORA GORA BETI", "Hator"]]
+    async with words_of(house, engine, width, height, CHORUSES) as stand:
+        page, hand = stand.page, stand.hand
+
+        async def gap():
+            """Between the first part and the second."""
+            over, under = [await page.locator(f'.sb-section[data-part="{i}"]').bounding_box() for i in (0, 1)]
+            return over["x"] + 160, (over["y"] + over["height"] + under["y"]) / 2
+
+        await page.get_by_role("button", name="Editar canción").click()
+        await expect(page.locator(".se-mode")).to_be_visible()
+        await hand.tap(*await gap())
+        await page.locator('[role="menu"] button', has_text="Frase").click()
+        field = page.get_by_role("textbox", name="Letra de la parte")
+        await expect(field).to_be_focused()
+        await page.keyboard.type("Orain denok!")
+        await page.get_by_role("radio", name="Acordes", exact=True).click()
+        await stand.saved([chorus, ["Orain denok!"], verse, *rest])
+        phrase = page.locator(".sb-section.extra")
+        await expect(phrase.locator("h3")).to_have_text("Esaldia")
+        colours = "(all) => new Set(all.map((one) => getComputedStyle(one).color)).size"
+        assert await page.locator(".sb-section .sb-line").evaluate_all(colours) == 2
+        # Nothing written: it was not wanted.
+        await page.get_by_role("button", name="Berezia", exact=True).click()
+        await expect(phrase).to_have_count(2)
+        await page.get_by_role("radio", name="Acordes", exact=True).click()
+        await expect(phrase).to_have_count(1)
+        await stand.saved([chorus, ["Orain denok!"], verse, *rest])
 
 
 async def test_pasting_too_many_chords_keeps_the_input_for_correction(house):

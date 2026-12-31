@@ -1334,7 +1334,7 @@ print or to follow on a phone.
   key and takes the whole song straight to another, or up and down by semitones. The black keys
   are always called C#, Eb, F#, Ab and Bb, however a chord was typed, read or found. A chord is built from its root, its
   kind, its tensions (b9, #11, 13...) and its bass, or typed (`C7b9/E`, `CΔ`, `C/D`);
-  major sevenths are shown as Δ. The
+  major sevenths are shown as Δ, half-diminished chords as ø and diminished ones as °. The
   buttons add up (`m` and then `7` is m7), the chords of the key are at hand, and a
   chord can be changed for another wherever it is. Verses with the same tune change
   together: a chord put, moved, changed or dropped in one goes to those with the same
@@ -1489,7 +1489,8 @@ print or to follow on a phone.
   goes on from song to song until it is stopped. It looks at how the chords follow one another, not at each one:
   the tone may be any (the piano's transpose button too), and so may the pace. It is right about the area, not
   the exact word. Verses with the same chords cannot be told apart, so if one is left out or sung twice, or
-  it says that it does not know, touch the line being played or move the song there. The microphone needs HTTPS; the
+  it says that it does not know, touch the line being played or move the song there. A song changed while it is
+  followed goes on from the same place, with what has been learnt of how it is played. The microphone needs HTTPS; the
   sound is looked at on the device (`songs-ear.js`), and neither kept nor sent. A song without chords, or with
   fewer than six or only one that repeats, does not have the button.
 - **Rhythm**. Open «Ritmo» in the chord editor or enable «Acompañamiento» while leading. Tap the beat, set 45–200 BPM
@@ -1504,10 +1505,16 @@ print or to follow on a phone.
   another syllable. «Editar» turns the sheet itself into the editor, for one thing at a time. It opens in
   «Acordes»: a tap chooses a chord or the letter where one goes, again or outside lets go, and nothing is
   written. In «Letra» a tap on any line writes in it, an empty line separates two verses, and each part has
-  its tools in its heading. Enter makes another line, there and in a line rewritten without going into «Editar»,
+  its tools in its heading. A tap in an empty place between two parts, or a finger held there, adds one: a verse,
+  a chorus, chords alone, or a phrase («Esaldia») or something special («Berezia»), which are written in another
+  colour, need not be sung, and are neither waited for when the song is followed nor played by the band.
+  Enter makes another line, there and in a line rewritten without going into «Editar»,
   where Enter in an empty one ends. The arrows beside them, the arrow keys or a finger across the sheet go to the
   song before or after, and «Editar» stays open.
-  With a MIDI piano, a chord played there goes over the letter with the caret. What is written in a
+  With a MIDI piano, a chord played there goes over the letter with the caret. It is told with its tensions, altered
+  notes and bass, with its root or its fifth left out, with what the pedal holds and with a bass struck just before
+  it; a note that fits nowhere does not spoil it, and between two names for the same keys the one the song has is
+  taken. The others it may have are beside it («O bien»). What is written in a
   chorus goes to the others with the same words, unless «Solo aquí» is chosen. «Seguir» scrolls the sheet. «Ampliar atril»
   shows the same full-screen sheet as the live view, where tapping a chord seeks to its bar.
   Edits to the sheet carry through to matching imported bars. Custom bars stay separate unless

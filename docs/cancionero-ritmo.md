@@ -17,9 +17,11 @@ Abre una canción en **Casa → Tools → Cancionero**. En una sola hoja puedes 
 
 Las flechas de los lados pasan a la canción anterior o a la siguiente sin salir de **Editar**. También valen las flechas del teclado y deslizar el dedo a izquierda o derecha por la hoja, editando o no.
 
-Las teclas negras se llaman siempre Do♯, Mi♭, Fa♯, La♭ y Si♭, se escriban como se escriban.
+El semidisminuido se escribe **ø** y el disminuido **°**. Las teclas negras se llaman siempre Do♯, Mi♭, Fa♯, La♭ y Si♭, se escriban como se escriban.
 
-Con un piano MIDI conectado, toca un sitio de la letra en **Editar** y toca el acorde en el piano: queda puesto ahí, y otro acorde lo sustituye. También cambia el acorde que tengas elegido. Si no aparece el piano, pulsa **Conectar piano**.
+Toca un hueco entre dos partes, o mantén el dedo en él, para añadir ahí una estrofa, un estribillo, acordes sin letra, una **Frase** o algo **Especial**. Estas dos van en otro color y son opcionales: el seguidor no las espera y el acompañamiento no las toca. Si no escribes nada, desaparecen.
+
+Con un piano MIDI conectado, toca un sitio de la letra en **Editar** y toca el acorde en el piano: queda puesto ahí, y otro acorde lo sustituye. Reconoce tensiones, alteraciones y otros bajos, aunque falte la quinta, tengas el pedal pisado o el bajo suene un poco antes. Si las mismas teclas pueden llamarse de otra manera, las demás opciones salen al lado, en **O bien**. También cambia el acorde que tengas elegido. Si no aparece el piano, pulsa **Conectar piano**.
 
 Toca la marca **bis** al final de una línea para quitarlo, cambiar cuántas líneas se repiten o cuántas veces se cantan. Para poner uno, mantén pulsada la línea y toca **Bis**. En los estribillos iguales cambia en todos.
 
