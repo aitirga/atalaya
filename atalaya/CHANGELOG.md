@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.220
+
+- Nutrition permite ocultar el peso y ver solo tendencias, registrar un pesaje con una foto de la báscula y comparar el peso antes y después de festivos y vacaciones.
+
 ## 0.10.219
 
 - Cancionero: la canción cabe entera también con «Reducir movimiento», pedir una canción no se corta cuando empieza otra y al acabar la lista se puede elegir otra
