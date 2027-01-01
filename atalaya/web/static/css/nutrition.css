@@ -1253,3 +1253,11 @@
 .nu-menu-protein { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; font-size:14px }
 .nu-menu-protein progress { width:100%; height:8px; accent-color:var(--mint) }
 .nu-menu-protein b { font-variant-numeric:tabular-nums }
+
+.nu-occasion {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:8px; padding-top:10px; border-top:1px solid var(--line); overflow-wrap:anywhere;
+}
+.nu-occasion > div:last-child { text-align:right }
+.nu-occasion small { display:block; margin-top:3px }
+.nu-occasion .nu-link { text-align:left; white-space:normal; max-width:100% }

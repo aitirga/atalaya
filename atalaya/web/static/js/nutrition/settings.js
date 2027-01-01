@@ -28,7 +28,7 @@ function PaceSummary({ stats: s }) {
   </div>`;
 }
 
-export function Settings({ data, row, energy, api, editor, days, day }) {
+export function Settings({ hiddenWeight, data, row, energy, api, editor, days, day }) {
   const [values, set] = useState({ pace: 0, autoBase: row.base == null, ...row });
   const [place, locate] = useState(data.place === "alegia" ? "alegia" : "home");
   const home = place === "home";
@@ -106,7 +106,7 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
         <small>Entrenamientos · ${fmt(s.credit)} kcal. Meta de ingesta con entrenamientos · ${fmt(s.goal)} kcal.</small>
         <div>${body ? "Ecuaciones y reloj" : "Base"} ${fmt(s.base)} · corrección ${fmt(s.learned)}</div>
         <small>Gasto sin actividad habitual · ${fmt(s.baseline)} kcal. Déficit aplicado · ${fmt(s.deficit)} kcal. Mínimo de ingesta · ${fmt(s.floor)} kcal.</small>
-        <${PaceSummary} stats=${s}/>
+        ${!hiddenWeight && html`<${PaceSummary} stats=${s}/>`}
         <small>${
           body
             ? "La corrección gana peso con cada diario cerrado y cada pesaje. "

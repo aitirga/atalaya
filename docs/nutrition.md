@@ -2,9 +2,15 @@
 
 Abre **Casa → Tools → Nutrition** en un dispositivo vinculado a tu perfil. En **Live** toca «Ver resumen de ayer» para consultar los indicadores. Se ocultan al salir de la vista, al cambiar de aplicación o al cabo de un minuto.
 
-Debajo del balance diario, **+ Peso** abre un único campo en kilos y **+ Medidas** abre la cámara. **Evolución** lleva a la gráfica. Arriba queda solo la evolución del peso. El bloque **Medidas** resume la nota del objetivo y tres zonas clave. Cada silueta indica dónde se mide. La cinta curva representa el contorno, la línea con topes marca el ancho y los dos puntos señalan los centros de los hombros.
+Debajo del balance diario, **+ Peso** permite escribir los kilos o fotografiar la báscula y **+ Medidas** abre la cámara. **Evolución** lleva a la gráfica. El bloque **Medidas** resume la nota del objetivo y tres zonas clave. Cada silueta indica dónde se mide. La cinta curva representa el contorno, la línea con topes marca el ancho y los dos puntos señalan los centros de los hombros.
 
-Al tocar el resumen se abre una hoja con cinco pestañas.
+En **Deporte y peso**, **Modo oculto** se recuerda por perfil. Sustituye la curva, los cambios y las previsiones por tendencias de 14, 30 y 90 días. También oculta los pesajes en los resúmenes y al registrar una lectura. Los datos se conservan para los cálculos del diario.
+
+**Foto de báscula** usa la cámara trasera del móvil. Encuadra solo la pantalla y la unidad kg. La cámara del sistema puede mostrar la imagen al hacer la foto. La IA de Nutrition recibe la imagen sin los metadatos originales. Atalaya no la añade al álbum. Puedes repetirla o corregir el valor en modo visible. Solo se registra al pulsar **Guardar pesaje**.
+
+**Fechas clave** agrupa los periodos por año de inicio. Navidad va del 24 de diciembre al 6 de enero y Semana Santa del Domingo de Ramos al lunes de Pascua. Usa **Añadir** para vacaciones o un día concreto. La diferencia es la mediana de la semana posterior menos la de la semana anterior, con al menos tres días de pesaje en cada lado. Durante el periodo se usan sus últimos siete días como comparación provisional. Los resultados parciales se actualizan con nuevos registros. Una diferencia no identifica la causa.
+
+Al tocar el resumen de **Medidas** se abre una hoja con cinco pestañas.
 
 - **Objetivo** muestra la nota, los criterios y las metas.
 - **Evolución** compara las medidas en 30 días, 90 días o un año. Cada zona mantiene su color en las siluetas y la gráfica. La leyenda reproduce el trazo de cada serie. Toca una silueta para mostrarla u ocultarla.

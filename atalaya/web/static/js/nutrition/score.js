@@ -83,6 +83,7 @@ export function overview(data, days, cfg, end) {
     cfg.minutes ? cfg.minutes + " min / 7 días" : "Últimos 7 días",
     ...grade(mins || null, cfg.minutes),
   );
+  if (data.entries.some(r => r.kind === "weightPrivacy" && r.hidden)) return out;
   const w = s.fit.latest;
   let tag = ["Sin datos"];
   if (d.weight && w && dayIndex(end) - w.time <= 6) {

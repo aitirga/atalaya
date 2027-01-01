@@ -87,11 +87,11 @@ export function takeFocus(el) {
   proxy?.remove();
   proxy = null;
 }
-export function Shortcuts({ show, evolution }) {
+export function Shortcuts({ show, evolution, hiddenWeight }) {
   return html`<div class="nu-shortcuts">
     <button class="nu-btn" onClick=${() => { primeKeyboard(); show("measure", "Peso"); }}>${ico("plus")} Peso</button>
     <button class="nu-btn" onClick=${() => show("body", "Escáner corporal")}>${ico("plus")} Medidas</button>
-    ${evolution && html`<button class="nu-btn" onClick=${evolution}>${ico("pulse")} Evolución</button>`}
+    ${evolution && html`<button class="nu-btn" onClick=${evolution}>${ico("pulse")} ${hiddenWeight ? "Tendencias" : "Evolución"}</button>`}
   </div>`;
 }
 
@@ -145,11 +145,11 @@ export async function picture(file, limit = 1408) {
   return canvas;
 }
 
-export function Photo({ title, onPick, image, busy }) {
+export function Photo({ title, onPick, image, busy, capture }) {
   const [error, set] = useState("");
   return html`<label class="nu-file">
     ${image ? html`<img src=${image} alt="" />` : ico("camera")}${title}
-    <input type="file" accept="image/*" disabled=${busy} onChange=${async (e) => {
+    <input type="file" accept="image/*" capture=${capture} disabled=${busy} onChange=${async (e) => {
       const file = e.target.files?.[0];
       e.target.value = "";
       if (file)

@@ -105,7 +105,7 @@ export function Apple(props) {
       </div>
     </div>
     ${available && html`<div class="nu-health-values">
-      ${metrics.map(([key, label, unit]) => {
+      ${metrics.filter(([k]) => !props.hiddenWeight || !["weight", "lean"].includes(k)).map(([key, label, unit]) => {
         const item = readings[key];
         return html`<div class="nu-inset"><small>${label}</small>
           <strong>${item ? fmt(item.value, 2) + " " + unit : stale[key] ? "Sin lectura hoy" : "Sin datos"}</strong>

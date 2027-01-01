@@ -1348,3 +1348,41 @@ def test_rest_hour_and_daily_apple_activity():
     current = [r for r in journal.rows(AITOR) if r["day"] == tomorrow.date().isoformat()]
     assert len(current) == 1 and current[0]["distanceKm"] == 2.6 and "exercise" not in current[0]
     journal.db.close()
+
+
+async def test_scale_draft_private_no_automatic_save(api):
+    image = Image.new("RGB", (480, 300), "black")
+    image.paste("white", (50, 50, 430, 250))
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", exif=b"Exif\x00\x00private")
+    photo = base64.b64encode(buf.getvalue()).decode()
+    api.ai.structured.return_value = {"reading": "74,85"}
+    await api.post("scale", person=GERARD, photo=photo, status=409)
+    assert not api.ai.structured.called
+    assert await api.post("scale", photo=photo) == {"weight": 74.85}
+    sent = api.ai.structured.await_args.kwargs["image"]
+    assert b"private" not in base64.b64decode(sent.split(",")[1])
+    assert not (await api.post())["entries"]
+    for bad in ("", "74.8 lb", "650", "-50", "75 64", None):
+        api.ai.structured.return_value = {"reading": bad}
+        await api.post("scale", photo=photo, status=400)
+    assert not (await api.post())["entries"]
+
+
+async def test_weight_privacy_and_vacations(api):
+    pref = {"kind": "weightPrivacy", "hidden": True}
+    await api.post("save", row=pref)
+    await api.post("save", row={**pref, "hidden": "false"}, status=400)
+    trip = {"kind": "occasion", "name": "Vacaciones", "from": "2025-08-01", "to": "2025-08-10"}
+    await api.post("save", row={**trip, "to": "2025-07-31"}, status=400)
+    data = await api.post("save", row=trip)
+    saved = data["entries"][1]
+    assert saved == {**trip, "id": saved["id"]}
+    assert (await api.post("summary"))["entries"] == [data["entries"][0]]
+    assert (await api.post())["entries"][0]["hidden"]
+    await api.post("save", row={**saved, "name": "Viaje"})
+    await api.post("save", row={"kind": "delete", "id": saved["id"]})
+    data = await api.post("save", row={**pref, "hidden": False})
+    assert len(data["entries"]) == 1 and not data["entries"][0]["hidden"]
+    api.viewer.return_value = Viewer(person=GERARD)
+    assert not (await api.post(person=GERARD))["entries"]

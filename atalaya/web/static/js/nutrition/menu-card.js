@@ -19,7 +19,7 @@ function portion(p) {
 }
 
 /** The dishes that would close today on the goal, one tap from being written down. */
-export function Menu({ data, entries, days, stats, cfg, energy, day, show, save, busy }) {
+export function Menu({ hiddenWeight, data, entries, days, stats, cfg, energy, day, show, save, busy }) {
   const [swaps, swap] = useState({}),
     [opened, unfold] = useState(null),
     [, tick] = useState(0);
@@ -31,7 +31,7 @@ export function Menu({ data, entries, days, stats, cfg, energy, day, show, save,
   const plan = menu({ entries, ideas: data.ideas, days, stats, cfg, today: day, hour: new Date().getHours(), swaps });
   if (!plan) return null;
   const usual = stats.startingGoal ? stats.startingGoal + stats.usualCredit : null;
-  const when = usual && stats.desiredPace > 0 && usual < data.body?.energy?.total ? arrival(day, project(data.body, usual), cfg.target) : null;
+  const when = !hiddenWeight && usual && stats.desiredPace > 0 && usual < data.body?.energy?.total ? arrival(day, project(data.body, usual), cfg.target) : null;
   const over = -plan.free;
   // A phone shows the next meal whole and the later ones in a line. A tap opens them.
   const next = plan.meals.some((m) => m.slot === opened) ? opened : plan.meals[0].slot;

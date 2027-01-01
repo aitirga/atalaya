@@ -173,7 +173,7 @@ function difference(a, b, field, unit) {
   return rounded ? (rounded > 0 ? "+" : "") + fmt(rounded, 2) + " " + unit : "Sin cambios";
 }
 
-export function CurrentPeriods({ days, data, cfg, onOpen }) {
+export function CurrentPeriods({ hiddenWeight, days, data, cfg, onOpen }) {
   return html`<div class="nu-current">
     ${["week", "month"].map((mode) => {
       const { current: a, baseline, sample } = comparePeriods(days, data, data.today, mode);
@@ -183,14 +183,14 @@ export function CurrentPeriods({ days, data, cfg, onOpen }) {
         <span class="nu-line nu-space"><strong>${mode === "week" ? "Esta semana" : "Este mes"}</strong>${ico("chevron")}</span>
         <span>${a.minutes ? fmt(a.minutes) : "—"}${target ? " / " + target : ""} min de deporte</span>
         ${target && html`<span class="nu-track"><i style=${{ width: Math.min(100, (100 * a.minutes) / target) + "%" }}></i></span>`}
-        <small>Comidas · ${a.logged}/${a.n} días</small><small>${a.meanWeight == null ? "Sin pesajes" : "Peso medio · " + change}</small>
+        <small>Comidas · ${a.logged}/${a.n} días</small>${!hiddenWeight && html`<small>${a.meanWeight == null ? "Sin pesajes" : "Peso medio · " + change}</small>`}
       </button>`;
     })}
   </div>`;
 }
 
-function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
-  const [field, choose] = useState("meanWeight");
+function PeriodView({ hiddenWeight, days, data, cfg, mode, a, baseline, sample, move }) {
+  const [picked, choose] = useState("meanWeight");
   const weekly = mode === "week";
   const metrics = [
     ["meanWeight", "Peso medio", "kg", 2, a.weighed + (a.weighed === 1 ? " pesaje" : " pesajes")],
@@ -200,6 +200,8 @@ function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
     ["pace", "Ritmo deportivo", "min/sem", 0, a.workouts + (a.workouts === 1 ? " sesión" : " sesiones")],
     ["hours", "Ayuno medio", "h", 1, a.fasts.length + (a.fasts.length === 1 ? " ayuno" : " ayunos")],
   ];
+  if (hiddenWeight) metrics.shift();
+  const field = hiddenWeight && picked === "meanWeight" ? metrics[0][0] : picked;
   const selected = metrics.find((m) => m[0] === field);
   const rows = Array.from({ length: 6 }, (_, i) =>
     calendarStats(days, data.entries, calendarRange(a.start, mode, data.today, i - 5)),
@@ -260,13 +262,13 @@ function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
       }
       ${!a.minutes && html`<p>Sin sesiones registradas. Puede haber descansos o entrenamientos pendientes de sincronización.</p>`}
       ${evaluated.length > 0 && html`<p>${data.energy ? "Ingesta en rango" : "Meta de comidas cumplida"} en ${inRange} de ${evaluated.length} días evaluables.</p>`}
-      ${change != null && html`<p>Peso medio · ${Math.abs(change) < 0.01 ? "A la misma distancia del objetivo" : fmt(Math.abs(change), 2) + " kg " + (change < 0 ? "más cerca" : "más lejos") + " del objetivo"}.</p>`}
+      ${!hiddenWeight && change != null && html`<p>Peso medio · ${Math.abs(change) < 0.01 ? "A la misma distancia del objetivo" : fmt(Math.abs(change), 2) + " kg " + (change < 0 ? "más cerca" : "más lejos") + " del objetivo"}.</p>`}
       <small>Hay comidas en ${a.logged} de ${a.n} días. Los huecos en peso, ayuno o alimentación quedan fuera de las medias. El ritmo de actividad usa los minutos registrados por cada siete días.</small>
     </div>
   </div>`;
 }
 
-export function Brief({ days, data, entries, cfg, row, energy, visit }) {
+export function Brief({ hiddenWeight, days, data, entries, cfg, row, energy, visit }) {
   const [mode, set] = useState(row.mode || "day");
   const [anchor, move] = useState(row.end);
   const daily = mode === "day";
@@ -283,7 +285,7 @@ export function Brief({ days, data, entries, cfg, row, energy, visit }) {
     ${
       daily
         ? detail
-        : html`<${PeriodView} days=${days} data=${data} cfg=${cfg} mode=${mode} a=${a} baseline=${prev} sample=${sample} move=${move}/>
+        : html`<${PeriodView} hiddenWeight=${hiddenWeight} days=${days} data=${data} cfg=${cfg} mode=${mode} a=${a} baseline=${prev} sample=${sample} move=${move}/>
       <details key=${mode + end}><summary>Ver detalle por días</summary>${detail}</details>`
     }
     <div class="nu-inset nu-stack">
@@ -298,7 +300,7 @@ export function Brief({ days, data, entries, cfg, row, energy, visit }) {
     <div class="nu-inset nu-stack"><strong>${a.workouts} sesiones · ${fmt(a.minutes)} min</strong>
       <p>${sample.minutes && prev.minutes ? delta(sample.minutes - prev.minutes, " min") + " registrados frente al periodo anterior." : "Sin actividad comparable en ambos periodos."}
       </p>
-      <p>${a.weight ? "Último peso · " + fmt(a.weight, 2) + " kg. " : "Sin pesajes. "}
+      ${!hiddenWeight && html`<p>${a.weight ? "Último peso · " + fmt(a.weight, 2) + " kg. " : "Sin pesajes. "}
       ${a.change != null ? "Cambio entre pesajes · " + delta(a.change, " kg") + "." : ""}</p>
       ${a.slope != null && html`<p>Tendencia · ${delta(a.slope * 7, " kg/semana")}</p>`}
       <p>${
@@ -312,7 +314,7 @@ export function Brief({ days, data, entries, cfg, row, energy, visit }) {
         values.length > 1 &&
         html`<small>${Math.abs(gain) < 0.0005 ? "Mismo error medio" : fmt(Math.abs(gain) * 1000) + " g " + (gain > 0 ? "menos" : "más") + " de error medio"} que al repetir el último pesaje.
         ${bands ? " Dentro del margen en " + hits + " de " + bands + " comparaciones." : ""}</small>`
-      }
+      }`}
     </div>
     <small>Los indicadores diarios de deporte usan los últimos siete días. Se aplican los objetivos actuales.</small>`;
 }

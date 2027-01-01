@@ -1,3 +1,4 @@
+import { Scale, OccasionEditor } from "./weight-tools.js";
 import { EventEditor } from "./events.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Portal, Sheet } from "../sheet.js";
@@ -30,6 +31,7 @@ function Journal({ person }) {
   const [data, setData] = useState(null),
     [selected, select] = useState(null),
     [tab, setTab] = useState(0);
+  const [occasionYear, chooseYear] = useState(null);
   const [sheet, open] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -122,6 +124,7 @@ function Journal({ person }) {
     task(
       () => api("save", { row }),
       (d) => {
+        if (row.kind === "occasion") chooseYear(Number(row.from.slice(0, 4)));
         setData(d);
         open(null);
         const { id: _, ...again } = undo || {};
@@ -147,11 +150,14 @@ function Journal({ person }) {
     open(null);
     requestAnimationFrame(() => document.querySelector(".nu-calendar")?.scrollIntoView({ block: "center" }));
   };
-  const common = { data, refresh: load, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
+  const hiddenWeight = entries.some(r => r.kind === "weightPrivacy" && r.hidden);
+  const common = { occasionYear, chooseYear, hiddenWeight, data, refresh: load, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
   const dialog = {
     brief: Brief,
     settings: Settings,
     event: EventEditor,
+    scale: Scale,
+    occasion: OccasionEditor,
     meal: Meal,
     workout: Log,
     measure: Log,
@@ -162,7 +168,7 @@ function Journal({ person }) {
   }[sheet?.kind];
   const move = (n) => setDay(shift(day, n));
   const alert = error && html`<div class="nu-error" role="alert">${error}</div>`;
-  return html`<section class="nu">
+  return html`<section class="nu" aria-busy=${busy}>
     <div class="nu-head">
       <div class="nu-line"><span class="nu-logo">${ico("pulse")}</span><h2>Nutrition</h2>
       <span class="nu-person">${data.name}${data.demo ? " · Demo" : ""}</span></div>

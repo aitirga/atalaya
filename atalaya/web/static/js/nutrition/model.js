@@ -15,7 +15,7 @@ export const shift = (day, n) => new Date((dayIndex(day) + n) * 86400000).toISOS
 export const sum = (rows, key) => rows.reduce((total, row) => total + (row[key] || 0), 0);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-const median = (xs) => {
+export const median = (xs) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   return (s[Math.floor(s.length / 2)] + s[Math.floor((s.length - 1) / 2)]) / 2;

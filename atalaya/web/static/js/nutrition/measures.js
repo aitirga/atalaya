@@ -21,7 +21,7 @@ export const metrics = {
 };
 export const unit = (k) => (k === "definition" ? " / 10" : k === "weight" ? " kg" : k === "volume" ? " l" : " cm");
 export const fields = (row) => Object.keys(metrics).filter((k) => row[k] != null);
-export const summary = (row) => fields(row).map((k) => metrics[k] + " " + fmt(row[k], 1) + unit(k)).join(" · ");
+export const summary = (row, hiddenWeight = false) => fields(row).filter(k => !hiddenWeight || k !== "weight").map((k) => metrics[k] + " " + fmt(row[k], 1) + unit(k)).join(" · ");
 
 const measures = (entries, day) =>
   entries.filter((r) => r.day <= day && r.kind === "measure").sort((a, b) => a.day.localeCompare(b.day));
@@ -113,7 +113,7 @@ function Shape({ rows, cfg }) {
   </div>`;
 }
 
-function History({ rows, data, save, busy }) {
+function History({ hiddenWeight, rows, data, save, busy }) {
   const [all, expand] = useState(false),
     [opened, see] = useState(() => new Set());
   const blocks = rows.filter((r) => fields(r).some((k) => k !== "weight")).reverse();
@@ -124,7 +124,7 @@ function History({ rows, data, save, busy }) {
       <details onToggle=${(e) => e.currentTarget.open && !opened.has(r.id) && see(new Set([...opened, r.id]))}>
         <summary>${dateLabel(r.day)} · ${r.scene ? (r.paired ? "Frente y perfil" : "Frente") : "Manual"} · #${blocks.length - i}</summary>
         ${data.album && r.scene && opened.has(r.id) && html`<${MeasurePhotos} row=${r}/>`}
-        <p>${summary(r)}</p>
+        <p>${summary(r, hiddenWeight)}</p>
         ${r.scene && opened.has(r.id) && html`<${Physique} row=${r} previous=${rows.slice(0, rows.indexOf(r)).filter((x) => comparable(r, x)).at(-1)}/>`}
       </details>
       <${Remove} row=${r} save=${save} busy=${busy}/>

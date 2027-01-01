@@ -1,8 +1,9 @@
-"""Meal photographs only. Body images never enter this pipeline."""
+"""Meal photographs and scale displays. Body images never enter this pipeline."""
 
 import base64
 import io
 import math
+import re
 from statistics import median
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
@@ -24,6 +25,14 @@ def compact(frame):
     raise ValueError("No se pudo comprimir la foto de comida")
 
 
+def scale_weight(reading):
+    message = "No se distingue el peso en kg. Acerca la cámara a la pantalla y repite la foto."
+    require(isinstance(reading, str) and re.fullmatch(r"[0-9]{1,3}(?:[.,][0-9]{1,2})?", reading.strip()), message)
+    kg = float(reading.replace(",", "."))
+    require(1 <= kg <= 500, message)
+    return kg
+
+
 def prepare(data, archive=None):
     require(isinstance(data, list) and len(data) <= 2)
     views = []
@@ -40,7 +49,7 @@ def prepare(data, archive=None):
         gray = frame.convert("L")
         gray.thumbnail((400, 400))
         stats = ImageStat.Stat(gray)
-        require(stats.stddev[0] > 7, "No se aprecia el plato. Repite con luz difusa")
+        require(stats.stddev[0] > 7, "No se aprecia la imagen. Repite con luz difusa")
         edges = gray.filter(ImageFilter.FIND_EDGES).crop((2, 2, gray.width - 2, gray.height - 2))
         if ImageStat.Stat(edges).stddev[0] < 14:
             warnings.append("Poco detalle. Comprueba el enfoque.")

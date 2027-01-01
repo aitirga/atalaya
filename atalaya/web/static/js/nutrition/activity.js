@@ -1,3 +1,4 @@
+import { Trends, Occasions } from "./weight-tools.js";
 import { EventPatterns } from "./events.js";
 import { names } from "./places.js";
 import { useAutosave } from "./autosave.js";
@@ -11,11 +12,11 @@ import { Metabolism, WhatIf } from "./metabolism.js";
 import { MeasurePhotos } from "./album.js";
 import { MeasuresSummary, metrics, fields, summary } from "./measures.js";
 
-export function Log({ row, kind, day, energy, busy, save, entries = [], api, editor, data }) {
+export function Log({ show, hiddenWeight, row, kind, day, energy, busy, save, entries = [], api, editor, data }) {
   const [values, set] = useState({ ...row });
   const input = useRef();
   const weight = kind === "measure";
-  const readOnly = row.scene || row.source === "Apple" || (weight && row.id && row.weight == null);
+  const readOnly = (weight && hiddenWeight && row.id) || row.scene || row.source === "Apple" || (weight && row.id && row.weight == null);
   const valid = weight ? values.weight >= 1 && values.weight <= 500 : values.name?.trim() && values.minutes > 0;
   const record = { ...values, day: row.day || day, kind };
   const auto = useAutosave({ api, editor, id: row.id, draft: !readOnly && valid ? record : null });
@@ -32,13 +33,15 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
       : row.source === "Apple"
         ? html`<p>${weight ? "Dato sincronizado con Apple." : "Entrenamiento de Salud · " + fmt(row.minutes) + " min" + (row.kcal != null ? " · " + fmt(row.kcal) + " kcal activas" : "") + "."} Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
         : weight
-          ? html`${row.id && fields(row).some((k) => k !== "weight") && html`<p>${summary(row)}</p>`}
+          ? html`${row.id && fields(row).some((k) => k !== "weight") && html`<p>${summary(row, hiddenWeight)}</p>`}
+            ${hiddenWeight && row.weight && html`<p>Pesaje registrado · peso oculto</p>`}
             ${!readOnly && html`<label class="nu-field nu-weight">Peso · kg
-              <${DecimalInput} inputRef=${input} placeholder="0,0" enterkeyhint="done"
+              <${DecimalInput} inputRef=${input} type=${hiddenWeight ? "password" : "text"} placeholder="0,0" enterkeyhint="done"
                 onKeyDown=${(e) => { if (e.key === "Enter" && valid) e.currentTarget.closest(".panel").querySelector(".panel-head button.round")?.click(); }}
                 value=${values.weight} onValue=${(weight) => set({ ...values, weight })}/></label>`}`
           : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal del entreno (opcional)")}</div>`}
     ${!readOnly && (weight && !values.weight && !auto.error ? html`<small>Se guarda automáticamente al escribir.</small>` : auto.status)}
+    ${weight && !row.id && !values.weight && !auto.id && !auto.saving && html`<button class="nu-btn" onClick=${() => show("scale", "Foto de báscula")}>${ico("camera")} Foto de báscula</button>`}
     <${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>
   </div>`;
 }
@@ -88,7 +91,7 @@ function Week({ days, day, cfg, visit, data, energy, refresh, busy }) {
 }
 
 export function Activity(props) {
-  const { energy, entries, stats: s, show, data } = props;
+  const { energy, stats: s, show, data, hiddenWeight, save, busy } = props;
   const d = s.today;
   const lastExercise = d.day === data.today && data.companion?.stale?.exercise;
   const details = [
@@ -98,10 +101,16 @@ export function Activity(props) {
   ].filter(Boolean).join(" · ");
   const activity = energy && (d.exercise != null || details || lastExercise);
   return html`<div class="nu-grid">
-    <div class="nu-stack"><${Graph} ...${props}/>
-      <${Shortcuts} show=${show}/>
+    <div class="nu-stack">
+      <div class="nu-line nu-space">
+        <label class="nu-check"><input type="checkbox" checked=${hiddenWeight} disabled=${busy}
+          onChange=${() => save({ kind: "weightPrivacy", hidden: !hiddenWeight })}/>Modo oculto</label>
+        <button class="nu-btn" onClick=${() => show("scale", "Foto de báscula")}>${ico("camera")} Foto de báscula</button>
+      </div>
+      <${hiddenWeight ? Trends : Graph} ...${props}/>
+      <${Shortcuts} show=${show} hiddenWeight=${hiddenWeight}/>
       <${MeasuresSummary} ...${props}/>
-      <${EventPatterns} ...${props}/>
+      ${!hiddenWeight && html`<${EventPatterns} ...${props}/>`}
     </div>
     <div class="nu-card nu-training">
       <${Week} ...${props}/>
@@ -114,8 +123,10 @@ export function Activity(props) {
       <div class="nu-line"><button class="nu-btn primary" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")} Deporte</button>
       </div>
     </div>
-    ${data.body && (energy
-      ? html`<${Metabolism} ...${props}/><div class="nu-tiles"><${Changes} ...${props}/><${WhatIf} ...${props}/></div>`
+    <${Occasions} ...${props}/>
+    ${energy && data.body && html`<${Metabolism} ...${props}/>`}
+    ${!hiddenWeight && data.body && (energy
+      ? html`<div class="nu-tiles"><${Changes} ...${props}/><${WhatIf} ...${props}/></div>`
       : html`<${Changes} ...${props}/>`)}
     ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
@@ -130,7 +141,7 @@ export function Activity(props) {
       ${[...d.workouts, ...d.measures].map(
         (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || (r.scene || !r.weight ? "Medidas" : "Peso"), r)}>
        <span class="nu-badge">${ico(r.name ? "walk" : "user")}</span>
-       <span><strong>${r.name || [r.weight ? fmt(r.weight, 1) + " kg" : "Medidas", r.scene ? names[r.place || "home"] + (r.place==="away" ? "" : " · Espejo " + r.scene) : ""].join(" ")}</strong>
+       <span><strong>${r.name || [r.weight ? (hiddenWeight ? "Pesaje registrado" : fmt(r.weight, 1) + " kg") : "Medidas", r.scene ? names[r.place || "home"] + (r.place==="away" ? "" : " · Espejo " + r.scene) : ""].join(" ")}</strong>
        <small>${r.source || (r.scene ? "Foto" : "Manual")} · ${
          r.name
            ? fmt(r.minutes) + " min" + (r.start ? " · " + new Date(r.start).toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }) : "")
@@ -150,6 +161,6 @@ export function Activity(props) {
       <small>Correlaciones de Spearman con al menos diez pares y variación. Las ventanas semanales se solapan. Una asociación no demuestra la causa.</small></details>`
       }
     </div>
-    <${Forecast} ...${props}/>
+    ${!hiddenWeight && html`<${Forecast} ...${props}/>`}
   </div>`;
 }

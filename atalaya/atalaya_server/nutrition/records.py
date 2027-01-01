@@ -199,6 +199,14 @@ def entry(row, energy, now):
     kind = row.get("kind")
     if kind == "config":
         return config(row, energy)
+    if kind == "weightPrivacy":
+        require(type(row.get("hidden")) is bool)
+        return {"hidden": row["hidden"]}
+    if kind == "occasion":
+        start = date.fromisoformat(text(row.get("from"), 10))
+        end = date.fromisoformat(text(row.get("to"), 10))
+        require(date(2000, 1, 1) <= start <= end and start <= now.date(), "Revisa las fechas")
+        return {"from": start.isoformat(), "to": end.isoformat(), "name": text(row.get("name"), 60)}
     if kind == "recipe":
         result = {}
     elif kind == "fast":
@@ -251,6 +259,8 @@ def entry(row, energy, now):
         if row.get("scene") in (1, 2) and row.get("shoulderSpan") is not None:
             result["shoulderSpan"] = number(row["shoulderSpan"], 1, 100)
         require(len(result) > 1, "Añade una medida")
+        if "weight" in result and row.get("source") == "Foto de báscula":
+            result["source"] = "Foto de báscula"
         if row.get("scene") in (1, 2):
             if row.get("scanV") == 2:
                 result.update(scanV=2, samples=number(row.get("samples"), 1, 8))
@@ -476,6 +486,8 @@ class Journal:
                     prior = json.loads(old[0]) if old else {}
                     same_goal = all(data[k] == prior.get(k) for k in ("pace", "target"))
                     data["paceSince"] = (same_goal and prior.get("paceSince")) or now.date().isoformat()
+            if kind == "weightPrivacy":
+                key = "weightPrivacy"
             if kind == "event":
                 event_key = "event-" + data["day"]
                 require(key is None or key == event_key)

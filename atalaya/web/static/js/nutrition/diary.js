@@ -101,7 +101,7 @@ function WorkoutSummary({ today, estimated, preview, actual, show, live }) {
   </div>`;
 }
 
-function Balance({ stats, energy, cfg, show, data }) {
+function Balance({ hiddenWeight, stats, energy, cfg, show, data }) {
   const { today: d } = stats;
   const [plan, setPlan] = useState({ open: false, meal: "", workout: "" });
   const { open, meal, workout } = plan;
@@ -152,7 +152,7 @@ function Balance({ stats, energy, cfg, show, data }) {
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
       : "Calculando el mantenimiento · añade tu basal en Mis objetivos o espera a tener más datos"}</small>`}
-    ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
+    ${!hiddenWeight && energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
   </div>`;
 }
 
@@ -221,7 +221,7 @@ export function Diary(props) {
       ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
       : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
-    <div class="nu-stack"><${Balance} key=${day} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
+    <div class="nu-stack"><${Balance} key=${day} ...${props}/><${Shortcuts} hiddenWeight=${props.hiddenWeight} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
     <${Menu} ...${props}/>
