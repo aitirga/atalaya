@@ -306,6 +306,7 @@ async def test_his_alone_and_the_briefing_on_his_phone(aiohttp_client, monkeypat
     )
     app = web.Application()
     made = game_shelf.setup(app, tmp_path, Model(), hub, lambda: UTC)
+    made.clock = lambda: NOW  # The photo belongs to the 2026 briefing, regardless of the run date.
     who = AsyncMock(return_value=Viewer(person="person.other"))
     monkeypatch.setattr(assistant_routes, "_viewer", who)
     client = await aiohttp_client(app)
