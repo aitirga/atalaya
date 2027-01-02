@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.222
+
+- Tools tiene un grupo para cada persona, con sus enlaces, las webs que publica desde su ordenador y las vistas que le hace el asistente; cada cual ve solo lo suyo y lo que los demás comparten
+
 ## 0.10.221
 
 - Permitir que Cosecre Desktop use su API con sesiones propias y descargue actualizaciones por rangos.
