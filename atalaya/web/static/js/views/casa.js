@@ -22,6 +22,7 @@ import { Songbook } from "./songs.js";
 import { MusicStudio } from "./music.js";
 import { playingPodcast, PodcastsPane } from "./podcasts.js";
 import { AddPc } from "./pc.js";
+import { OwnTools } from "./own-tools.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
 import { TvControls, tvNow, tvSummary } from "./tv.js";
@@ -154,6 +155,7 @@ export function casaPanels(home) {
 const GROUPS = [
   { id: "music", title: "casa.group.music" },
   { id: "personal", title: "casa.group.personal" },
+  { id: "own" }, // the visitor's own links and webs (own-tools.js)
   { id: "home", title: "casa.group.home" },
 ];
 
@@ -272,8 +274,8 @@ function DevicesHub({ home, onOpenAppliance }) {
   if (!tiles.length) return html`<div class="card empty casa-empty"><${Icon} name="grid" /><span>${t("casa.devices.none")}</span></div>`;
   return html`<div class="hub-groups">
     ${GROUPS.map((group) => ({ ...group, tiles: tiles.filter((tile) => tile.group === group.id) }))
-      .filter((group) => group.tiles.length > 0)
-      .map((group) => html`<section key=${group.id} aria-label=${t(group.title)}>
+      .filter((group) => group.tiles.length > 0 || group.id === "own")
+      .map((group) => group.id === "own" ? html`<${OwnTools} key="own" />` : html`<section key=${group.id} aria-label=${t(group.title)}>
         <h2 class="hub-title">${t(group.title)}</h2>
         <${PanelHub} tiles=${group.tiles} label=${t(group.title)} />
       </section>`)}

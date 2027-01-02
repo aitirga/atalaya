@@ -27,6 +27,7 @@ from .export import Exporter
 from .floorplan import FLOORPLAN
 from .guests import GUEST, GUESTS, Guests
 from .hub import Hub, HubError, log
+from .own_tools import OWN_TOOLS
 from .pc import PCS
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
 from .presence import distance_m
@@ -293,6 +294,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "creators": request.app[CREATORS].seen_by(viewer) if CREATORS in request.app else None,
             "cinema": request.app[CINEMA].state() if request.app.get(CINEMA) else None,
             "reminders": request.app[REMINDERS].describe() if REMINDERS in request.app else None,
+            "own_tools": request.app[OWN_TOOLS].seen_by(viewer) if OWN_TOOLS in request.app else [],
             **snapshot_extras(request.app, viewer),
         }
 

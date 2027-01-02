@@ -156,7 +156,7 @@ export function SubpanelBack({ base, label }) {
  * The hub: a grid of big tiles, each with its icon, its name and how it is. tiles: [{ id, title, icon,
  * hint, place, kind, glow, badge, onOpen }]. `kind` colours the icon; `glow` (an "r g b" string) lights
  * the tile while the thing is busy; `off` greys its icon; `badge` ({ text, tone, label }) sits on the
- * icon's corner; `place` is a quiet caption (the room).
+ * icon's corner; `emoji` takes the icon's place; `place` is a quiet caption (the room).
  */
 export function PanelHub({ tiles, label }) {
   return html`<div class="hub" role="list" aria-label=${label}>
@@ -171,7 +171,7 @@ export function PanelHub({ tiles, label }) {
       >
         <span class="hub-tile-top">
           <span class="hub-tile-icon">
-            <${Icon} name=${tile.icon} />
+            ${tile.emoji ? html`<span class="hub-tile-emoji" aria-hidden="true">${tile.emoji}</span>` : html`<${Icon} name=${tile.icon} />`}
             ${tile.badge &&
             html`<span class=${`panel-badge${tile.badge.tone ? ` ${tile.badge.tone}` : ""}`} role="status" aria-label=${tile.badge.label}>${tile.badge.text || ""}</span>`}
           </span>

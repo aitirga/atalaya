@@ -73,6 +73,7 @@ from . import (
     made,
     now_brief,
     nutrition,
+    own_tools,
     pc,
     plug_blocks,
     podcasts,
@@ -331,6 +332,9 @@ def main() -> None:
     # What the agents publish for Aitor to read from anywhere, and the token they do it with (reports.py).
     reports_dir = data / "informes"
     reports_dir.mkdir(exist_ok=True, mode=0o700)
+    # Each person's own links and webs in Casa › Tools (own_tools.py).
+    own_tools_dir = data / "own_tools"
+    own_tools_dir.mkdir(exist_ok=True)
     # Every folder of the data and what is in it: the server writes there as nobody. All of them, so a
     # new folder cannot be forgotten (the PC's was, and its pairing was lost at the next restart).
     folders = [folder for folder in data.iterdir() if folder.is_dir()]
@@ -507,6 +511,8 @@ def main() -> None:
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     if hub.mode != "demo":
         reports.setup(app, reports.Reports(reports_dir), hub)
+    own = own_tools.demo_own_tools() if hub.mode == "demo" else own_tools.OwnTools(own_tools_dir / "items.json")
+    own_tools.setup(app, own, hub)
     housing.setup(app, split_dir, local_demo=hub.mode == "demo" and not supervisor_token)
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
     game_shelf.setup(

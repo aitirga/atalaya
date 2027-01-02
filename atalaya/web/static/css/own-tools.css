@@ -1,0 +1,20 @@
+/* Each person's own corner of Tools (views/own-tools.js). */
+.hub-tile-emoji { font-size: 23px; line-height: 1; }
+.hub-tile.own-add { border-style: dashed; border-color: color-mix(in srgb, var(--text) 18%, transparent); background: transparent; box-shadow: none; }
+.own-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.own-edit { min-height: 44px; margin: -12px 0; padding: 0 8px; border: 0; background: none; color: var(--accent); font: 600 14.5px var(--font); cursor: pointer; }
+.own-form, .own-list { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.own-list { gap: 8px; }
+.own-field { display: grid; gap: 6px; min-width: 0; }
+.own-field > span { padding: 0 4px; color: var(--text-2); font-size: 13.5px; font-weight: 600; }
+.own-field input { width: 100%; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); font-size: 16px; }
+.own-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.own-field.emoji input { text-align: center; }
+.own-pair { display: grid; gap: 10px; grid-template-columns: 76px minmax(0, 1fr); }
+.own-share { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 0 4px; font-size: 15px; }
+.own-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.own-make { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px; border: 0; border-radius: 18px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.own-make > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.own-make b { overflow: hidden; font-size: 15.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.own-make small { overflow: hidden; color: var(--text-2); font-size: 13px; text-overflow: ellipsis; }
+.own-make-icon { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-size: 21px; }

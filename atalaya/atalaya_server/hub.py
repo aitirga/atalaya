@@ -23,6 +23,7 @@ from .viewer import (
     channels_seen,
     needs_mac,
     normalize_mac,
+    own_tools_seen,
     pc_seen,
     person_of,
 )
@@ -424,6 +425,8 @@ class Hub:
             return presence_for(message, viewer.may_see, viewer.everyone)
         if message.get("type") == "creators":  # each person's own channels go to them alone (creators.py)
             return {**message, "creators": channels_seen(message["creators"], viewer)}
+        if message.get("type") == "own_tools":  # each person's own, and what the others share (own_tools.py)
+            return {**message, "items": own_tools_seen(message["items"], viewer)}
         if message.get("type") == "pc":  # the Macs are one person's (macs.py)
             return {**message, "pc": pc_seen(message["pc"], viewer.person)}
         if viewer.everyone or message.get("type") != "states":

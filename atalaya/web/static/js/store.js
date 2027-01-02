@@ -52,6 +52,7 @@ export const store = {
   esports: null, // the day's esports briefing, the games and who is followed (see esports_brief.py)
   creators: null, // { channels, me, smart, limits }: the YouTube and Twitch channels this device's person sees (creators.py)
   cinema: null, // { active: {tv id: {since, paused}}, held: [tv ids] }: the cinema mode (cinema.py)
+  ownTools: [], // [{ id, person, title, url, emoji, note, shared }]: one's own links and webs, and the shared ones (own_tools.py)
   reminders: null, // { items: [{ key, title, line, start, end, lead, phone, voice, by, done }] }: «Avísame» (reminders.py)
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
@@ -274,6 +275,7 @@ function receive(message) {
       store.creators = message.creators || null;
       store.cinema = message.cinema || null;
       store.reminders = message.reminders || null;
+      store.ownTools = message.own_tools || [];
       store.guest = message.guest || null;
       document.documentElement.lang = effectiveLang();
       break;
@@ -340,6 +342,9 @@ function receive(message) {
       break;
     case "cinema":
       store.cinema = message.cinema || null;
+      break;
+    case "own_tools":
+      store.ownTools = message.items || [];
       break;
     case "reminders":
       store.reminders = message.reminders || null;

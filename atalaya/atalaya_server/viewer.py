@@ -84,6 +84,16 @@ def channels_seen(described: Mapping[str, Any], viewer: Viewer) -> dict[str, Any
     return {**described, "channels": channels, "me": viewer.person}
 
 
+def own_tools_seen(items: Iterable[dict[str, Any]], viewer: Viewer) -> list[dict[str, Any]]:
+    """What a visitor is sent of everybody's own links and webs (own_tools.py): theirs, and what the others share.
+
+    Who sees where everybody is does not see these either, and a device that is nobody's is sent none.
+    """
+    if viewer.person is None or viewer.guest:
+        return []
+    return [item for item in items if item["person"] == viewer.person or item["shared"]]
+
+
 def pc_seen(described: Mapping[str, Any] | None, person: str | None) -> Mapping[str, Any] | None:
     """The PCs as a visitor is sent them: the Macs, and what is played on them, reach only the person they are of.
 

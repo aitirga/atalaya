@@ -20,9 +20,10 @@ shopping list while it has something), the few scenes of this time of day
 rooms in use as tiles, the quiet ones as small chips. **Casa** holds the house's
 own things in panels chosen at the top: **Clima** (the 3D model, temperatures,
 units and schedule), **TV** and **Tools**, each only when the house has
-one. **Tools** is a hub of tiles in three groups: **Música y pódcasts** (Spotify,
+one. **Tools** is a hub of tiles in groups: **Música y pódcasts** (Spotify,
 Podcasts and the [songbook](#songbook)), **Personal** (Nutrition and the work
-expenses, for whoever has them) and **Casa y aparatos** (the robot, the intercom
+expenses, for whoever has them), [each person's own](#each-persons-own-tools)
+and **Casa y aparatos** (the robot, the intercom
 and the appliances). The robot, the intercom and the tools open their page
 under it (`#/casa/tools/robot`), with a button back to the hub, and the oven,
 the washer and every other appliance open their sheet. Holding **Casa** in the
@@ -173,6 +174,24 @@ worker to the app directory. Atalaya removes the prefix, forwards the app's
 Authorization header and strips cookies in both directions. Each app must
 handle its own authentication. Only host code you trust as much as Atalaya
 itself because the pages share a browser origin. Restart after changing this list.
+
+#### Each person's own Tools
+
+Casa › Tools has a group with the name of whoever looks (**De Aitor**, **De Gerard**).
+It holds the links they keep, the webs they published from their computer and the
+last views the assistant made for them, and **Añadir** makes a new one. Whose a
+thing is comes from the device ([People](#people)), and each device is sent its own
+person's alone: who sees everybody does not see the others' either. **Que lo vean
+los demás de casa** shows one to everybody recognised, who can open it and not
+change it. Who sees everybody may also add one for somebody else. This hides the
+tile, not the web: what is published with `public_webapps` is open to whoever has
+its address.
+
+An agent adds the webs it makes with `POST /api/own-tools`, on the home network:
+`{"url", "title", "emoji", "note", "shared", "person"}`, with Atalaya's own address as
+`Origin`. The same address again changes that tile. A computer that is nobody's for
+the house must say the `person`; it can add, and not see, change or remove. The
+[atalaya-webs](https://github.com/aitirga/atalaya-webs) skills for Claude do all of it.
 
 **Assets.** Aitor can open the private library at `https://<public_host>/assets/`
 or in Casa › Tools › Assets. The previous `/informes` address shows the same library.
