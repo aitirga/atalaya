@@ -12,6 +12,7 @@ import aiohttp
 from aiohttp import web
 from yarl import URL
 
+from .access import HSTS
 from .hub import HubError
 
 _RESERVED = {"api", "static", "mcp", "gastos", "foto-comida", "evento", "cancionero", "spotify", "assets", "informes"}
@@ -63,14 +64,33 @@ class WebApps:
     def matches(self, request: web.Request) -> bool:
         return request.path.startswith("/") and request.path.split("/", 2)[1] in self.names
 
-    async def serve(self, request: web.Request) -> web.Response:
+    async def serve(self, request: web.Request) -> web.StreamResponse:
         name, slash, path = request.path[1:].partition("/")
-        if request.method not in {"GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"}:
+        # Packaged Electron uses file:// (serialized as null). Only Cosecre's
+        # bearer API accepts it. Never grant credentialed CORS or pass cookies.
+        api = name == "cosecre" and path.startswith("api/v1/")
+        origin = request.headers.get("Origin")
+        desktop = api and origin in ("null", "file://")
+        methods = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH")
+        extra = {}
+        if desktop:
+            extra = {
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Expose-Headers": "Content-Disposition, Content-Range",
+                "Vary": "Origin",
+            }
+            if request.method == "OPTIONS" and request.headers.get("Access-Control-Request-Method") in methods:
+                return web.Response(
+                    status=204,
+                    headers={
+                        **extra,
+                        "Access-Control-Allow-Methods": ", ".join(methods),
+                        "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, Range, X-Sha256",
+                    },
+                )
+        if request.method not in methods:
             raise web.HTTPForbidden()
-        if request.method not in {"GET", "HEAD"} and request.headers.get("Origin") not in (
-            None,
-            f"https://{request.host}",
-        ):
+        if request.method not in {"GET", "HEAD"} and not desktop and origin not in (None, f"https://{request.host}"):
             raise web.HTTPForbidden()
         if not slash:
             return web.Response(status=308, headers={"Location": f"/{name}/"})
@@ -83,6 +103,10 @@ class WebApps:
             for k in ("Authorization", "Content-Type", "Accept", "X-Sha256")
             if k in request.headers
         }
+        if api:
+            headers["Accept-Encoding"] = "identity"
+            if "Range" in request.headers:
+                headers["Range"] = request.headers["Range"]
         headers["X-Real-IP"] = request.remote or "unknown"
         # Relay large uploads without buffering them in the dashboard.
         size = request.content_length
@@ -95,7 +119,7 @@ class WebApps:
             body = request.content
         else:
             body = await request.read()
-        timeout = aiohttp.ClientTimeout(total=45, sock_connect=3)
+        timeout = aiohttp.ClientTimeout(total=600 if api else 45, sock_connect=3)
         try:
             target = await self.target(name)
             url = target.with_path("/" + path).with_query(request.query)
@@ -107,6 +131,32 @@ class WebApps:
                     return web.Response(status=502)
                 if self.heard and r.status < 300 and request.method not in {"GET", "HEAD"}:
                     self.heard(name, request.method, path)
+                if api:
+                    # Do not buffer installers, large exports or streamed answers in the panel.
+                    for key in (
+                        "Content-Type",
+                        "Content-Length",
+                        "Content-Range",
+                        "Accept-Ranges",
+                        "Content-Disposition",
+                    ):
+                        if key in r.headers:
+                            extra[key] = r.headers[key]
+                    extra.update(
+                        {
+                            "Cache-Control": "no-store",
+                            "Content-Security-Policy": "default-src 'none'; sandbox",
+                            "X-Content-Type-Options": "nosniff",
+                            "Strict-Transport-Security": HSTS,
+                            "Referrer-Policy": "no-referrer",
+                        }
+                    )
+                    response = web.StreamResponse(status=r.status, headers=extra)
+                    await response.prepare(request)
+                    async for chunk in r.content.iter_chunked(65536):
+                        await response.write(chunk)
+                    await response.write_eof()
+                    return response
                 return web.Response(
                     status=r.status,
                     body=await r.read(),
