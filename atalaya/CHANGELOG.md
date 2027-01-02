@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.221
+
+- Permitir que Cosecre Desktop use su API con sesiones propias y descargue actualizaciones por rangos.
+
 ## 0.10.220
 
 - Nutrition permite ocultar el peso y ver solo tendencias, registrar un pesaje con una foto de la báscula y comparar el peso antes y después de festivos y vacaciones.
